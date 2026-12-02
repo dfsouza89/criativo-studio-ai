@@ -59,27 +59,37 @@ kbd{background:#33294a;border-radius:5px;padding:1px 6px;font-size:12px}
 .ai{border-top:1px solid #3a3350;padding-top:12px;margin-top:12px}
 .ai:first-of-type{border:0;padding-top:0;margin-top:0}
 .ai h4{margin:0 0 4px;font-size:15px}
+#pool{position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
+#pool video{width:1px;height:1px}
+#track{overflow-x:auto;padding:3px}
+#track button{flex-shrink:0}
+#track button.img{background:#2c6b5a}
+#track button small{display:block;color:#e9d5ff;font-size:11px}
+.clipctl{border:1px solid #3a3350;border-radius:12px;padding:10px;margin-top:10px}
+.clipctl h4{margin:0 0 6px;font-size:14px}
 </style>
 </head>
 <body>
 <main>
 <header>
   <div><small>UNIVERSO CRIATIVO STUDIO</small><h1>Criativo Studio AI</h1></div>
-  <small>Versão 0.4</small>
+  <small>Versão 0.5</small>
 </header>
 
 <div class="grid">
 <div>
   <section>
-    <label for="file" style="margin-top:0">Importar vídeo local</label>
-    <input id="file" type="file" accept="video/*">
+    <label for="file" style="margin-top:0">Adicionar vídeos e fotos</label>
+    <input id="file" type="file" accept="video/*,image/*" multiple>
+    <p class="muted" style="margin:6px 0 0">Pode escolher vários arquivos de uma vez. Eles entram no fim da linha do tempo, na ordem escolhida; depois dá para reorganizar.</p>
+    <button id="newProj" class="ghost" style="margin-top:8px">Novo projeto</button>
   </section>
 
   <section>
     <div class="stagewrap"><canvas id="stage" width="405" height="720" title="Clique para reproduzir ou pausar"></canvas></div>
-    <video id="v" playsinline preload="auto"></video>
+    <div id="pool" aria-hidden="true"></div>
     <div class="bar"><span id="clock">0:00 / 0:00</span><span class="tag" id="outlen">Final: 0:00</span></div>
-    <input id="seek" type="range" min="0" max="1" step="0.01" value="0" disabled aria-label="Posição no vídeo">
+    <input id="seek" type="range" min="0" max="1" step="0.01" value="0" disabled aria-label="Posição no vídeo final">
     <div class="row" style="margin-top:6px">
       <button id="play" disabled>▶ Prévia</button>
       <button id="split" disabled class="ghost">Dividir <kbd>S</kbd></button>
@@ -88,10 +98,22 @@ kbd{background:#33294a;border-radius:5px;padding:1px 6px;font-size:12px}
     </div>
     <h3 style="margin-top:14px">Linha do tempo</h3>
     <div id="track"></div>
-    <label>Velocidade do trecho selecionado (acelerar ou câmera lenta)</label>
-    <div class="speeds" id="speeds"></div>
+    <div class="clipctl" id="clipCtl" hidden>
+      <h4 id="clipName">Trecho selecionado</h4>
+      <div class="row"><button id="mvL" class="ghost">◀ Mover</button><button id="mvR" class="ghost">Mover ▶</button><button id="dup" class="ghost">Duplicar</button></div>
+      <div id="vidCtl">
+        <label>Velocidade (acelerar ou câmera lenta)</label>
+        <div class="speeds" id="speeds"></div>
+      </div>
+      <div id="imgCtl" hidden>
+        <div class="two">
+          <div><label for="imgDur">Duração da foto (s)</label><input id="imgDur" type="number" min="0.5" max="60" step="0.5"></div>
+          <div><label>&nbsp;</label><label class="check" style="margin:0;min-height:44px"><input id="imgKb" type="checkbox"> Zoom lento</label></div>
+        </div>
+      </div>
+    </div>
     <p id="status" role="status"></p>
-    <p class="muted">Clique num trecho para selecioná-lo. A prévia mostra o resultado final e pula os trechos excluídos; o arquivo original não é alterado. Atalhos: <kbd>Espaço</kbd> reproduzir, <kbd>S</kbd> dividir, <kbd>Del</kbd> excluir, <kbd>Ctrl+Z</kbd> desfazer.</p>
+    <p class="muted">Clique num trecho para selecioná-lo. A prévia mostra o resultado final; os arquivos originais não são alterados. Atalhos: <kbd>Espaço</kbd> reproduzir, <kbd>S</kbd> dividir, <kbd>Del</kbd> excluir, <kbd>Ctrl+Z</kbd> desfazer.</p>
   </section>
 
   <section>
@@ -235,15 +257,17 @@ kbd{background:#33294a;border-radius:5px;padding:1px 6px;font-size:12px}
 <script>
 {
 const $ = id => document.getElementById(id);
-const v = $('v'), stage = $('stage'), sctx = stage.getContext('2d');
+const stage = $('stage'), sctx = stage.getContext('2d'), pool = $('pool');
 const music = new Audio(); music.loop = true;
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 3, 4];
 const FONT = 'system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
 
-let clips = [], sel = -1, url, murl, preview = false, exporting = false, cancelled = false, busy = false, dirty = true;
+// media: arquivos importados. clips: trechos na linha do tempo, na ordem do vídeo final.
+// clip = { m: índice da mídia, a: início no arquivo (s), b: fim (s), s: velocidade, kb: zoom lento (fotos) }
+let media = [], clips = [], sel = -1, ci = 0, imgT = 0, imgClock = 0;
+let preview = false, exporting = false, cancelled = false, busy = false, dirty = true;
 let undoStack = [], texts = [], captions = [];
-let ac, gV, gM, mon, dest, vSrc;
-let stab = { raw: null, t: null, x: null, y: null };
+let ac, gV, gM, mon, dest, murl;
 let pcomp;
 
 const fmt = t => Number.isFinite(t) ? Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0') : '0:00';
@@ -252,24 +276,96 @@ const br = n => String(n).replace('.', ',');
 const status = m => { $('status').textContent = m || ''; };
 const dur = c => (c.b - c.a) / c.s;
 const total = () => clips.reduce((s, c) => s + dur(c), 0);
-const clipAt = t => clips.findIndex(c => t >= c.a && t < c.b);
 const ease = p => p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
-
-function outOf(t) {
-  let acc = 0;
-  for (const c of clips) {
-    if (t < c.a) return acc;
-    if (t < c.b) return acc + (t - c.a) / c.s;
-    acc += dur(c);
-  }
-  return acc;
-}
+const mOf = c => media[c.m];
+const label = m => (m.kind === 'image' ? 'Foto ' : 'Vídeo ') + (m.n);
 function startOut(i) { let s = 0; for (let k = 0; k < i; k++) s += dur(clips[k]); return s; }
+function srcNow() {
+  const c = clips[ci]; if (!c) return 0;
+  return mOf(c).kind === 'video' ? mOf(c).el.currentTime : imgT;
+}
+function outNow() {
+  const c = clips[ci]; if (!c) return 0;
+  return startOut(ci) + Math.max(0, Math.min(c.b, srcNow()) - c.a) / c.s;
+}
+function locate(o) {
+  let acc = 0;
+  for (let i = 0; i < clips.length; i++) {
+    const d = dur(clips[i]);
+    if (o < acc + d || i === clips.length - 1) return { i, t: clips[i].a + Math.max(0, Math.min(d, o - acc)) * clips[i].s };
+    acc += d;
+  }
+  return { i: 0, t: 0 };
+}
+// posição no vídeo final de um instante de um arquivo (ou null se esse trecho foi removido)
+function outOfMedia(m, t) {
+  for (let i = 0; i < clips.length; i++) { const c = clips[i]; if (c.m === m && t >= c.a && t < c.b) return { i, o: startOut(i) + (t - c.a) / c.s }; }
+  return null;
+}
+const isSeeking = () => { const c = clips[ci]; return c && mOf(c).kind === 'video' && mOf(c).el.seeking; };
+
+// ---------- importar ----------
+function waitEv(el, ok, bad) {
+  return new Promise((res, rej) => {
+    const a = () => { clean(); res(); }, b = () => { clean(); rej(new Error('formato não suportado')); };
+    const clean = () => { el.removeEventListener(ok, a); if (bad) el.removeEventListener(bad, b); };
+    el.addEventListener(ok, a); if (bad) el.addEventListener(bad, b);
+  });
+}
+async function addFiles(files) {
+  const first = !clips.length, startLen = clips.length, fails = [];
+  if (clips.length) snap();
+  for (const f of files) {
+    const url = URL.createObjectURL(f), isImg = f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|avif)$/i.test(f.name);
+    try {
+      let m;
+      if (isImg) {
+        const img = new Image(); img.src = url; await img.decode();
+        m = { kind: 'image', el: img, w: img.naturalWidth, h: img.naturalHeight, dur: Infinity };
+        clips.push({ m: media.length, a: 0, b: 3, s: 1, kb: true });
+      } else {
+        const el = document.createElement('video');
+        el.playsInline = true; el.setAttribute('playsinline', ''); el.preload = 'auto'; el.src = url; pool.append(el);
+        await waitEv(el, 'loadedmetadata', 'error');
+        if (!Number.isFinite(el.duration)) { el.currentTime = 1e7; await waitEv(el, 'durationchange'); el.currentTime = 0; }
+        if (el.readyState < 2) await waitEv(el, 'loadeddata', 'error');
+        m = { kind: 'video', el, w: el.videoWidth || 1080, h: el.videoHeight || 1920, dur: el.duration };
+        el.addEventListener('seeked', () => { dirty = true; });
+        clips.push({ m: media.length, a: 0, b: el.duration, s: 1 });
+      }
+      Object.assign(m, { file: f, name: f.name, url, n: media.filter(x => x.kind === m.kind).length + 1, stab: null, audio: null, src: null });
+      media.push(m); connectMedia(m);
+    } catch { URL.revokeObjectURL(url); fails.push(f.name); }
+  }
+  if (clips.length > startLen) {
+    if (first) sizeStage();
+    sel = startLen; enterClip(startLen, clips[startLen].a, false);
+  }
+  render(); renderCaps();
+  const added = clips.length - startLen;
+  status((added ? `${added} ${added > 1 ? 'arquivos adicionados' : 'arquivo adicionado'} à linha do tempo.` : '') +
+    (fails.length ? ` Não consegui abrir: ${fails.join(', ')}.` : ''));
+}
+$('file').onchange = async e => {
+  const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return;
+  stopPreview(); busy = true; render(); status('Carregando arquivos…');
+  try { await addFiles(fs); } finally { busy = false; render(); }
+};
+let newArm = 0;
+$('newProj').onclick = () => {
+  if (Date.now() - newArm > 4000) { newArm = Date.now(); $('newProj').textContent = 'Toque de novo para apagar tudo'; setTimeout(() => { $('newProj').textContent = 'Novo projeto'; }, 4000); return; }
+  stopPreview();
+  for (const m of media) { URL.revokeObjectURL(m.url); if (m.kind === 'video') { m.el.removeAttribute('src'); m.el.load(); m.el.remove(); } }
+  media = []; clips = []; captions = []; undoStack = []; sel = -1; ci = 0;
+  $('newProj').textContent = 'Novo projeto'; newArm = 0;
+  $('stabOn').checked = false; $('stabOn').disabled = true;
+  render(); renderCaps(); dirty = true; status('Projeto novo.');
+};
 
 // ---------- tamanhos ----------
 function outSize(q) {
-  const f = $('fmt').value, L = q || Number($('q').value);
-  const vw = v.videoWidth || 1080, vh = v.videoHeight || 1920;
+  const f = $('fmt').value, L = q || Number($('q').value), m0 = clips[0] ? mOf(clips[0]) : null;
+  const vw = m0?.w || 1080, vh = m0?.h || 1920;
   const r = { '9:16': [9, 16], '4:5': [4, 5], '1:1': [1, 1], '16:9': [16, 9] }[f] || [vw, vh];
   let W, H;
   if (r[0] <= r[1]) { W = L; H = L * r[1] / r[0]; } else { H = L; W = L * r[0] / r[1]; }
@@ -286,48 +382,52 @@ function sizeStage() {
   pcomp = makeComp(stage.width, stage.height); dirty = true;
 }
 
-// ---------- estabilização: consulta ----------
-function stabAt(t) {
-  if (!$('stabOn').checked || !stab.t) return [0, 0, 1];
-  const T = stab.t; let lo = 0, hi = T.length - 1;
-  while (lo < hi) { const m = (lo + hi) >> 1; if (T[m] < t) lo = m + 1; else hi = m; }
-  return [stab.x[lo], stab.y[lo], stab.zoom];
-}
-
 // ---------- desenho ----------
-function drawVideo(ctx, W, H, srcT) {
+function stabAt(m, t) {
+  const st = m.stab;
+  if (!$('stabOn').checked || !st || !st.t) return [0, 0, 1];
+  const T = st.t; let lo = 0, hi = T.length - 1;
+  while (lo < hi) { const k = (lo + hi) >> 1; if (T[k] < t) lo = k + 1; else hi = k; }
+  return [st.x[lo], st.y[lo], st.zoom];
+}
+function drawMedia(ctx, W, H, i, srcT) {
   ctx.filter = 'none'; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-  const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return;
+  const c = clips[i]; if (!c) return;
+  const m = mOf(c), el = m.el, vw = m.w, vh = m.h;
+  if (m.kind === 'video' && el.readyState < 2) return;
   const fit = $('fit').value, cover = Math.max(W / vw, H / vh), cont = Math.min(W / vw, H / vh);
-  const [fx, fy, Z] = stabAt(srcT);
-  const put = (s, stabilize) => {
+  let [fx, fy, Z] = m.kind === 'video' ? stabAt(m, srcT) : [0, 0, 1];
+  if (m.kind === 'image' && c.kb) {
+    const q = Math.max(0, Math.min(1, (srcT - c.a) / (c.b - c.a))), dir = i % 2 ? 1 : -1;
+    Z = 1 + 0.12 * ease(q); fx = dir * (ease(q) - 0.5) * 0.04; fy = 0;
+  }
+  const put = (s, move) => {
     const bw = vw * s, bh = vh * s;
-    if (!stabilize || Z === 1) { ctx.drawImage(v, (W - bw) / 2, (H - bh) / 2, bw, bh); return; }
+    if (!move || Z === 1) { ctx.drawImage(el, (W - bw) / 2, (H - bh) / 2, bw, bh); return; }
     const w = bw * Z, h = bh * Z, mx = (w - bw) / 2, my = (h - bh) / 2;
     const dx = Math.max(-mx, Math.min(mx, fx * w)), dy = Math.max(-my, Math.min(my, fy * h));
     ctx.save(); ctx.beginPath(); ctx.rect((W - bw) / 2, (H - bh) / 2, bw, bh); ctx.clip();
-    ctx.drawImage(v, (W - w) / 2 + dx, (H - h) / 2 + dy, w, h); ctx.restore();
+    ctx.drawImage(el, (W - w) / 2 + dx, (H - h) / 2 + dy, w, h); ctx.restore();
   };
   if (fit === 'cover') return put(cover, true);
   if (fit === 'blur') { ctx.filter = `blur(${Math.round(W * 0.035)}px) brightness(0.6)`; put(cover * 1.08, false); ctx.filter = 'none'; }
   put(cont, true);
 }
-
-function compose(comp, ctx, W, H, srcT, live) {
-  const i = clipAt(srcT), outT = outOf(srcT);
+function compose(comp, ctx, W, H, live) {
+  const i = ci, c = clips[i]; if (!c) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); return; }
+  const srcT = srcNow(), outT = outNow();
   if (!live) { comp.hasPrev = false; comp.last = i; }
   else if (i !== comp.last) {
-    if (comp.last >= 0 && i >= 0) { comp.p.getContext('2d').drawImage(comp.b, 0, 0); comp.hasPrev = true; }
+    if (comp.last >= 0) { comp.p.getContext('2d').drawImage(comp.b, 0, 0); comp.hasPrev = true; }
     comp.last = i;
   }
-  drawVideo(comp.b.getContext('2d'), W, H, srcT);
+  drawMedia(comp.b.getContext('2d'), W, H, i, srcT);
   const tr = $('trans').value, T = Number($('transDur').value);
   ctx.save(); ctx.globalAlpha = 1;
-  if (i < 0 || tr === 'none') ctx.drawImage(comp.b, 0, 0);
+  if (tr === 'none') ctx.drawImage(comp.b, 0, 0);
   else {
-    const st = startOut(i), en = st + dur(clips[i]), p = (outT - st) / T;
-    const inTr = i > 0 && p >= 0 && p < 1;
-    const prevOk = inTr && comp.hasPrev, e = ease(Math.min(1, Math.max(0, p)));
+    const st = startOut(i), en = st + dur(c), p = (outT - st) / T;
+    const inTr = i > 0 && p >= 0 && p < 1, prevOk = inTr && comp.hasPrev, e = ease(Math.min(1, Math.max(0, p)));
     if (tr === 'dissolve') {
       ctx.drawImage(comp.b, 0, 0);
       if (prevOk) { ctx.globalAlpha = 1 - e; ctx.drawImage(comp.p, 0, 0); }
@@ -355,7 +455,7 @@ function compose(comp, ctx, W, H, srcT, live) {
     const a = t.from === '' ? 0 : Number(t.from), b = t.to === '' ? Infinity : Number(t.to);
     if (outT >= a && outT <= b) drawText(ctx, W, H, t, outT - a, b - outT);
   }
-  drawCaption(ctx, W, H, srcT);
+  drawCaption(ctx, W, H, c.m, srcT);
 }
 
 // ---------- texto animado ----------
@@ -441,8 +541,8 @@ function drawText(ctx, W, H, t, sinceStart, left) {
     anchor: t.pos === 'top' ? 'top' : t.pos === 'mid' ? 'mid' : 'bottom', y: t.pos === 'top' ? H * 0.1 : t.pos === 'mid' ? H / 2 : H * 0.9
   });
 }
-function drawCaption(ctx, W, H, srcT) {
-  const c = captions.find(c => srcT >= c.a && srcT < c.b);
+function drawCaption(ctx, W, H, mi, srcT) {
+  const c = captions.find(c => c.m === mi && srcT >= c.a && srcT < c.b);
   if (!c || !c.text.trim()) return;
   const words = parseWords(c.text, $('capUpper').checked);
   if (!words.length) return;
@@ -461,103 +561,145 @@ function drawCaption(ctx, W, H, srcT) {
   });
 }
 
-// ---------- laço de prévia ----------
-function tick() {
-  if (!exporting && !busy) {
-    if (preview && !v.seeking) {
-      const t = v.currentTime, i = clipAt(t);
-      if (i < 0 || t >= clips[i].b - 0.03) {
-        const nx = i < 0 ? clips.findIndex(c => c.a > t) : i + 1;
-        if (nx >= 0 && nx < clips.length) { v.playbackRate = clips[nx].s; v.currentTime = clips[nx].a; }
-        else stopPreview();
-      } else if (v.playbackRate !== clips[i].s) v.playbackRate = clips[i].s;
+// ---------- reprodução ----------
+function enterClip(i, t, play) {
+  const old = clips[ci], c = clips[i]; if (!c) return;
+  if (old && mOf(old).kind === 'video' && old.m !== c.m) mOf(old).el.pause();
+  ci = i;
+  const m = mOf(c);
+  if (m.kind === 'video') {
+    m.el.playbackRate = c.s; m.el.muted = false;
+    if (Math.abs(m.el.currentTime - t) > 0.04) m.el.currentTime = t;
+    if (play) m.el.play().catch(() => {});
+  } else { imgT = t; imgClock = performance.now() - (t - c.a) * 1000; }
+  dirty = true;
+}
+function tick(now) {
+  if (!exporting && !busy && clips.length && pcomp) {
+    if (ci >= clips.length) ci = clips.length - 1;
+    if (preview && !isSeeking()) {
+      const c = clips[ci], m = mOf(c);
+      if (m.kind === 'image') imgT = c.a + (now - imgClock) / 1000;
+      const t = srcNow();
+      if (t >= c.b - 0.03 || (m.kind === 'video' && m.el.ended)) {
+        if (ci + 1 < clips.length) enterClip(ci + 1, clips[ci + 1].a, true); else stopPreview();
+      } else if (m.kind === 'video' && m.el.playbackRate !== c.s) m.el.playbackRate = c.s;
     }
-    if ((dirty || !v.paused) && !v.seeking && pcomp) {
-      compose(pcomp, sctx, stage.width, stage.height, v.currentTime, preview);
-      dirty = false;
+    if ((dirty || preview) && !isSeeking()) {
+      compose(pcomp, sctx, stage.width, stage.height, preview); dirty = false;
+      const o = outNow(); $('seek').value = o; $('clock').textContent = fmt(o) + ' / ' + fmt(total());
     }
   }
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
+async function startPreview() {
+  if (!clips.length) return;
+  ensureAudio(); await ac.resume();
+  let o = outNow(); if (o >= total() - 0.05) o = 0;
+  const { i, t } = locate(o);
+  preview = true; pcomp.hasPrev = false; $('play').textContent = '❚❚ Pausar';
+  enterClip(i, t, true);
+  applyVol(o); syncMusic(o);
+}
+function stopPreview() {
+  preview = false; music.pause();
+  for (const m of media) if (m.kind === 'video') m.el.pause();
+  $('play').textContent = '▶ Prévia'; dirty = true;
+}
+$('play').onclick = () => preview ? stopPreview() : startPreview();
+stage.onclick = () => { if (clips.length && !exporting && !busy) $('play').click(); };
+setInterval(() => { if (preview) applyVol(outNow()); }, 100);
+$('seek').oninput = e => { stopPreview(); const { i, t } = locate(Number(e.target.value)); enterClip(i, t, false); };
 
 // ---------- linha do tempo ----------
 function render() {
   const tr = $('track'); tr.replaceChildren();
   clips.forEach((c, i) => {
-    const b = document.createElement('button');
-    b.textContent = fmt(c.a) + '–' + fmt(c.b) + (c.s !== 1 ? ' · ' + br(c.s) + 'x' : '');
-    b.style.flexGrow = c.b - c.a;
-    b.className = (i === sel ? 'active ' : '') + (c.s > 1 ? 'fast' : c.s < 1 ? 'slow' : '');
-    b.onclick = () => { stopPreview(); sel = i; v.currentTime = c.a; render(); };
+    const m = mOf(c), b = document.createElement('button');
+    b.append(document.createTextNode(label(m)));
+    const sm = document.createElement('small');
+    sm.textContent = m.kind === 'image' ? br((c.b - c.a).toFixed(1)) + ' s' : fmt(c.a) + '–' + fmt(c.b) + (c.s !== 1 ? ' · ' + br(c.s) + 'x' : '');
+    b.append(sm);
+    b.style.flexGrow = dur(c); b.style.minWidth = Math.max(54, Math.min(160, dur(c) * 14)) + 'px';
+    b.className = (i === sel ? 'active ' : '') + (m.kind === 'image' ? 'img' : c.s > 1 ? 'fast' : c.s < 1 ? 'slow' : '');
+    b.title = m.name;
+    b.onclick = () => { stopPreview(); sel = i; enterClip(i, c.a, false); render(); };
     tr.append(b);
   });
-  const has = clips.length > 0, off = !has || exporting || busy;
-  for (const id of ['play', 'save', 'split', 'export', 'silence', 'asr', 'quick', 'stab', 'capAdd']) $(id).disabled = off;
+  const has = clips.length > 0, off = !has || exporting || busy, hasVid = clips.some(c => mOf(c).kind === 'video');
+  for (const id of ['play', 'save', 'split', 'export', 'capAdd']) $(id).disabled = off;
+  for (const id of ['silence', 'asr', 'quick', 'stab']) $(id).disabled = off || !hasVid;
   $('del').disabled = sel < 0 || exporting || busy;
   $('undo').disabled = !undoStack.length || exporting || busy;
   $('capClear').disabled = !captions.length || exporting || busy;
+  $('file').disabled = $('newProj').disabled = exporting || busy;
   $('outlen').textContent = 'Final: ' + fmt(total());
-  const s = sel >= 0 && clips[sel] ? clips[sel].s : null;
-  $('speeds').querySelectorAll('button').forEach(b => { b.className = Number(b.dataset.s) === s ? 'on' : ''; b.disabled = s === null || exporting || busy; });
+  $('seek').max = Math.max(0.01, total()); $('seek').disabled = !has || exporting;
+  const c = clips[sel];
+  $('clipCtl').hidden = !c;
+  if (c) {
+    const m = mOf(c), lock = exporting || busy;
+    $('clipName').textContent = `${label(m)} · ${m.name}`;
+    $('vidCtl').hidden = m.kind !== 'video'; $('imgCtl').hidden = m.kind !== 'image';
+    $('mvL').disabled = sel === 0 || lock; $('mvR').disabled = sel === clips.length - 1 || lock; $('dup').disabled = lock;
+    if (document.activeElement !== $('imgDur')) $('imgDur').value = +(c.b - c.a).toFixed(1);
+    $('imgKb').checked = !!c.kb;
+    $('speeds').querySelectorAll('button').forEach(bt => { bt.className = Number(bt.dataset.s) === c.s ? 'on' : ''; bt.disabled = lock; });
+  }
   dirty = true;
 }
+function snap() { undoStack.push(JSON.stringify(clips)); if (undoStack.length > 60) undoStack.shift(); }
 $('speeds').innerHTML = SPEEDS.map(s => `<button data-s="${s}">${br(s)}x</button>`).join('');
 $('speeds').onclick = e => {
-  const s = Number(e.target.dataset.s); if (!s || sel < 0) return;
-  snap(); clips[sel].s = s; render();
+  const s = Number(e.target.dataset.s), c = clips[sel]; if (!s || !c) return;
+  snap(); c.s = s; render();
   status(s < 1 ? `Câmera lenta ${br(s)}x no trecho.` : s > 1 ? `Trecho acelerado ${br(s)}x.` : 'Velocidade normal.');
 };
-function snap() { undoStack.push(JSON.stringify(clips)); if (undoStack.length > 60) undoStack.shift(); }
-
-$('file').onchange = e => {
-  const f = e.target.files[0]; if (!f) return;
-  stopPreview(); if (url) URL.revokeObjectURL(url);
-  url = URL.createObjectURL(f); v.src = url;
-  clips = []; sel = -1; undoStack = []; captions = []; stab = { raw: null, t: null, x: null, y: null };
-  $('stabOn').checked = false; $('stabOn').disabled = true;
-  renderCaps(); render(); status('');
+function move(d) {
+  const j = sel + d; if (sel < 0 || j < 0 || j >= clips.length) return;
+  stopPreview(); snap(); [clips[sel], clips[j]] = [clips[j], clips[sel]]; sel = j; enterClip(j, clips[j].a, false); render();
+}
+$('mvL').onclick = () => move(-1);
+$('mvR').onclick = () => move(1);
+$('dup').onclick = () => { const c = clips[sel]; if (!c) return; snap(); clips.splice(sel + 1, 0, { ...c }); sel++; render(); status('Trecho duplicado.'); };
+$('imgDur').onchange = () => {
+  const c = clips[sel], v = Math.max(0.5, Math.min(60, Number($('imgDur').value) || 3)); if (!c) return;
+  snap(); c.b = c.a + v; render(); status(`Foto com ${br(v)} s.`);
 };
-v.onloadedmetadata = () => {
-  if (!Number.isFinite(v.duration)) return;
-  clips = [{ a: 0, b: v.duration, s: 1 }]; sel = 0;
-  $('seek').max = v.duration; $('seek').disabled = false;
-  $('clock').textContent = '0:00 / ' + fmt(v.duration);
-  sizeStage(); render();
-};
-v.addEventListener('seeked', () => { dirty = true; });
-v.addEventListener('loadeddata', () => { dirty = true; });
-v.onerror = () => status('Não foi possível abrir este formato de vídeo neste navegador.');
-$('seek').oninput = e => { stopPreview(); v.currentTime = Number(e.target.value); };
-v.ontimeupdate = () => {
-  $('seek').value = v.currentTime;
-  $('clock').textContent = fmt(v.currentTime) + ' / ' + fmt(v.duration);
-};
-
+$('imgKb').onchange = () => { const c = clips[sel]; if (c) { c.kb = $('imgKb').checked; dirty = true; } };
 $('split').onclick = () => {
-  const t = v.currentTime, i = clips.findIndex(c => t > c.a + 0.05 && t < c.b - 0.05);
-  if (i < 0) return status('Posicione o cursor dentro de um trecho.');
-  snap(); const c = clips[i];
-  clips.splice(i, 1, { a: c.a, b: t, s: c.s }, { a: t, b: c.b, s: c.s }); sel = i + 1; render(); status('Trecho dividido.');
+  const c = clips[ci], t = srcNow();
+  if (!c || t <= c.a + 0.05 || t >= c.b - 0.05) return status('Posicione o cursor dentro de um trecho.');
+  snap(); clips.splice(ci, 1, { ...c, b: t }, { ...c, a: t }); sel = ci + 1; enterClip(ci + 1, t, false); render(); status('Trecho dividido.');
 };
 $('del').onclick = () => {
   if (sel < 0) return;
   stopPreview(); snap(); clips.splice(sel, 1);
-  sel = clips.length ? Math.min(sel, clips.length - 1) : -1; render(); status('Trecho excluído.');
+  sel = clips.length ? Math.min(sel, clips.length - 1) : -1;
+  if (clips.length) enterClip(Math.max(0, sel), clips[Math.max(0, sel)].a, false); else ci = 0;
+  render(); renderCaps(); status('Trecho excluído.');
 };
 $('undo').onclick = () => {
   if (!undoStack.length) return;
-  clips = JSON.parse(undoStack.pop()); sel = Math.min(Math.max(sel, 0), clips.length - 1); render(); status('Desfeito.');
+  stopPreview(); clips = JSON.parse(undoStack.pop());
+  sel = Math.min(Math.max(sel, 0), clips.length - 1); if (clips.length) enterClip(Math.max(0, sel), clips[Math.max(0, sel)].a, false);
+  render(); renderCaps(); status('Desfeito.');
 };
 
 // ---------- áudio ----------
+function connectMedia(m) {
+  if (!ac || m.kind !== 'video' || m.src) return;
+  m.src = ac.createMediaElementSource(m.el); m.src.connect(gV);
+}
 function ensureAudio() {
   if (ac) return;
   ac = new (window.AudioContext || window.webkitAudioContext)();
   dest = ac.createMediaStreamDestination();
   mon = ac.createGain(); mon.connect(ac.destination);
-  gV = ac.createGain(); vSrc = ac.createMediaElementSource(v); vSrc.connect(gV); gV.connect(mon); gV.connect(dest);
+  gV = ac.createGain(); gV.connect(mon); gV.connect(dest);
   gM = ac.createGain(); ac.createMediaElementSource(music).connect(gM); gM.connect(mon); gM.connect(dest);
+  media.forEach(connectMedia);
   applyVol(0);
 }
 function applyVol(outT) {
@@ -567,7 +709,7 @@ function applyVol(outT) {
   if ($('fade').checked) { const left = total() - outT; if (left < 2) m *= Math.max(0, left / 2); }
   gM.gain.value = murl ? m : 0;
 }
-for (const id of ['volV', 'volM']) $(id).oninput = () => { $(id + 'V').textContent = $(id).value; applyVol(outOf(v.currentTime)); };
+for (const id of ['volV', 'volM']) $(id).oninput = () => { $(id + 'V').textContent = $(id).value; applyVol(outNow()); };
 $('music').onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   if (murl) URL.revokeObjectURL(murl);
@@ -577,24 +719,6 @@ function syncMusic(outT) {
   if (!murl || !music.duration) return;
   music.currentTime = outT % music.duration; music.play().catch(() => {});
 }
-
-// ---------- prévia ----------
-async function startPreview() {
-  if (!clips.length) return;
-  ensureAudio(); await ac.resume();
-  let t = v.currentTime, i = clips.findIndex(c => t >= c.a && t < c.b - 0.05);
-  if (i < 0) { i = clips.findIndex(c => c.a > t); if (i < 0) i = 0; v.currentTime = t = clips[i].a; }
-  v.playbackRate = clips[i].s; v.muted = false;
-  preview = true; pcomp.hasPrev = false; $('play').textContent = '❚❚ Pausar';
-  applyVol(outOf(t)); syncMusic(outOf(t));
-  v.play().catch(() => { stopPreview(); status('Toque de novo para reproduzir.'); });
-}
-function stopPreview() {
-  preview = false; v.pause(); music.pause(); $('play').textContent = '▶ Prévia'; dirty = true;
-}
-$('play').onclick = () => preview ? stopPreview() : startPreview();
-stage.onclick = () => { if (clips.length && !exporting && !busy) $('play').click(); };
-setInterval(() => { if (preview) applyVol(outOf(v.currentTime)); }, 100);
 
 // ---------- textos ----------
 const textTpl = `<div class="head"><b>Texto</b><button class="ghost" data-act="rm">Remover</button></div>
@@ -641,13 +765,15 @@ function renderCaps() {
     box.append(p);
   }
   captions.forEach((c, i) => {
+    const pos = outOfMedia(c.m, c.a);
     const d = document.createElement('div'); d.className = 'cap'; d.dataset.i = i;
-    const tb = document.createElement('button'); tb.className = 'ghost'; tb.dataset.act = 'go'; tb.textContent = fmt1(c.a);
+    const tb = document.createElement('button'); tb.className = 'ghost'; tb.dataset.act = 'go';
+    tb.textContent = pos ? fmt1(pos.o) : 'fora'; if (!pos) tb.title = 'Este trecho não está na linha do tempo';
     const ta = document.createElement('textarea'); ta.rows = 1; ta.value = c.text; ta.setAttribute('aria-label', 'Legenda ' + (i + 1));
     const rm = document.createElement('button'); rm.className = 'ghost'; rm.dataset.act = 'rm'; rm.textContent = '✕'; rm.title = 'Apagar legenda';
     d.append(tb, ta, rm); box.append(d);
   });
-  render();
+  $('capClear').disabled = !captions.length || exporting || busy;
 }
 $('caps').addEventListener('input', e => {
   const d = e.target.closest('.cap'); if (!d || e.target.tagName !== 'TEXTAREA') return;
@@ -656,25 +782,28 @@ $('caps').addEventListener('input', e => {
 $('caps').addEventListener('click', e => {
   const d = e.target.closest('.cap'), act = e.target.dataset.act; if (!d || !act) return;
   const c = captions[d.dataset.i];
-  if (act === 'go') { stopPreview(); v.currentTime = c.a + 0.01; }
-  else { captions.splice(d.dataset.i, 1); renderCaps(); }
+  if (act === 'go') {
+    const pos = outOfMedia(c.m, c.a + 0.01);
+    if (!pos) return status('Esse trecho foi removido da linha do tempo.');
+    stopPreview(); enterClip(pos.i, c.a + 0.01, false);
+  } else { captions.splice(d.dataset.i, 1); renderCaps(); dirty = true; }
 });
 $('capAdd').onclick = () => {
-  const t = v.currentTime, nx = captions.find(c => c.a > t);
-  captions.push({ a: t, b: Math.min(t + 2, nx ? nx.a : t + 2, v.duration), text: 'Nova legenda' });
-  captions.sort((x, y) => x.a - y.a); renderCaps(); status('Legenda adicionada. Edite o texto na lista.');
+  const c = clips[ci]; if (!c) return;
+  const t = srcNow(), nx = captions.filter(x => x.m === c.m && x.a > t).sort((x, y) => x.a - y.a)[0];
+  captions.push({ m: c.m, a: t, b: Math.min(t + 2, nx ? nx.a : t + 2, c.b), text: 'Nova legenda' });
+  captions.sort((x, y) => (outOfMedia(x.m, x.a)?.o ?? 1e9) - (outOfMedia(y.m, y.a)?.o ?? 1e9));
+  renderCaps(); dirty = true; status('Legenda adicionada. Edite o texto na lista.');
 };
-$('capClear').onclick = () => { captions = []; renderCaps(); status('Legendas apagadas.'); };
+$('capClear').onclick = () => { captions = []; renderCaps(); dirty = true; status('Legendas apagadas.'); };
 for (const id of ['capAnim', 'capPos', 'capSize', 'capColor', 'capHl', 'capKaraoke', 'capUpper', 'capBox', 'fit', 'trans']) $(id).addEventListener('input', () => { dirty = true; });
 $('transDur').oninput = () => { $('transDurV').textContent = br($('transDur').value); dirty = true; };
 $('fmt').onchange = sizeStage;
 
-// ---------- IA: remover silêncios ----------
-$('sDb').oninput = () => { $('sDbV').textContent = $('sDb').value; };
-$('sMin').oninput = () => { $('sMinV').textContent = br($('sMin').value); };
-// Lê o áudio do vídeo em 16 kHz mono. Tenta decodificar o arquivo direto; se o navegador não conseguir
-// (ex.: vídeos .MOV do iPhone no Safari), grava o áudio enquanto o vídeo toca sem som.
-let audioCache = null, decodeBroken = false, unlockP = null;
+// ---------- leitura do áudio (16 kHz mono) ----------
+// Tenta decodificar o arquivo direto; se o navegador não conseguir (ex.: .MOV do iPhone no Safari),
+// grava o áudio enquanto o vídeo toca sem som.
+let decodeBroken = false, unlockPs = [];
 function toRate(data, from, to) {
   if (from === to) return data;
   const ratio = from / to, out = new Float32Array(Math.floor(data.length / ratio));
@@ -694,72 +823,86 @@ async function decodeDirect(f) {
     return toRate(mono, buf.sampleRate, 16000);
   } finally { ctx.close?.(); }
 }
-async function captureAudio() {
-  ensureAudio(); await ac.resume(); if (unlockP) { await unlockP; unlockP = null; }
-  const sp = ac.createScriptProcessor(4096, 1, 1), parts = [];
+async function captureAudio(m) {
+  ensureAudio(); await ac.resume(); connectMedia(m);
+  await Promise.all(unlockPs); unlockPs = [];
+  const el = m.el, sp = ac.createScriptProcessor(4096, 1, 1), parts = [];
   sp.channelCountMode = 'explicit'; sp.channelInterpretation = 'speakers';
-  sp.onaudioprocess = e => { if (!v.paused && !v.seeking) parts.push(new Float32Array(e.inputBuffer.getChannelData(0))); e.outputBuffer.getChannelData(0).fill(0); };
-  vSrc.connect(sp); sp.connect(ac.destination);
+  sp.onaudioprocess = e => { if (!el.paused && !el.seeking) parts.push(new Float32Array(e.inputBuffer.getChannelData(0))); e.outputBuffer.getChannelData(0).fill(0); };
+  m.src.connect(sp); sp.connect(ac.destination);
   const oldMon = mon.gain.value; mon.gain.value = 0;
-  let tick;
+  let tickI;
   try {
-    v.muted = false; v.playbackRate = 1;
-    await new Promise(r => { v.addEventListener('seeked', r, { once: true }); v.currentTime = 0; });
-    try { await v.play(); } catch { throw new Error('o navegador bloqueou a leitura do áudio. Toque em Prévia uma vez e tente de novo'); }
-    tick = setInterval(() => status(`Lendo o áudio do vídeo… ${Math.round(v.currentTime / v.duration * 100)}% (leva o tempo do vídeo)`), 500);
-    await new Promise(r => { v.addEventListener('ended', r, { once: true }); });
+    el.muted = false; el.playbackRate = 1;
+    await new Promise(r => { el.addEventListener('seeked', r, { once: true }); el.currentTime = 0; });
+    try { await el.play(); } catch { throw new Error('o navegador bloqueou a leitura do áudio. Toque em Prévia uma vez e tente de novo'); }
+    tickI = setInterval(() => status(`Lendo o áudio de ${label(m)}… ${Math.round(el.currentTime / el.duration * 100)}% (leva o tempo do vídeo)`), 500);
+    await new Promise(r => el.addEventListener('ended', r, { once: true }));
   } finally {
-    clearInterval(tick); v.pause(); mon.gain.value = oldMon;
-    try { vSrc.disconnect(sp); sp.disconnect(); } catch {}
+    clearInterval(tickI); el.pause(); mon.gain.value = oldMon;
+    try { m.src.disconnect(sp); sp.disconnect(); } catch {}
   }
   let n = 0; for (const p of parts) n += p.length;
   const all = new Float32Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
-  if (!n) throw new Error('não consegui ouvir o áudio deste vídeo');
+  if (!n) throw new Error('não consegui ouvir o áudio de ' + label(m));
   return toRate(all, ac.sampleRate, 16000);
 }
-async function decodeFile() {
-  const f = $('file').files[0];
-  if (!audioCache || audioCache.f !== f) {
+async function mediaAudio(m) {
+  if (!m.audio) {
     let data = null;
-    if (!decodeBroken) { try { data = await decodeDirect(f); } catch { decodeBroken = true; } }
-    if (!data) data = await captureAudio();
-    audioCache = { f, data };
+    if (!decodeBroken) { try { data = await decodeDirect(m.file); } catch { decodeBroken = true; } }
+    if (!data) data = await captureAudio(m);
+    m.audio = data;
   }
-  return { data: audioCache.data.slice(), sr: 16000 };
+  return m.audio;
 }
-async function removeSilence() {
-  status('Analisando o áudio…');
-  const { data, sr } = await decodeFile(16000);
-  const win = Math.round(sr * 0.02), n = Math.floor(data.length / win);
-  const thr = Math.pow(10, $('sDb').value / 20), minD = Number($('sMin').value), pad = 0.12, silent = [];
+const usedVideos = () => [...new Set(clips.map(c => c.m))].map(i => media[i]).filter(m => m.kind === 'video');
+
+// ---------- IA: remover silêncios ----------
+$('sDb').oninput = () => { $('sDbV').textContent = $('sDb').value; };
+$('sMin').oninput = () => { $('sMinV').textContent = br($('sMin').value); };
+function silences(data) {
+  const sr = 16000, win = Math.round(sr * 0.02), n = Math.floor(data.length / win);
+  const thr = Math.pow(10, $('sDb').value / 20), minD = Number($('sMin').value), pad = 0.12, out = [];
   let start = -1;
   for (let w = 0; w <= n; w++) {
     let quiet = false;
     if (w < n) { let s = 0; for (let j = w * win; j < (w + 1) * win; j++) s += data[j] * data[j]; quiet = Math.sqrt(s / win) < thr; }
     if (quiet && start < 0) start = w;
-    if (!quiet && start >= 0) { const a = start * 0.02, b = w * 0.02; if (b - a >= minD) silent.push([a + pad, b - pad]); start = -1; }
+    if (!quiet && start >= 0) { const a = start * 0.02, b = w * 0.02; if (b - a >= minD) out.push([a + pad, b - pad]); start = -1; }
   }
-  if (!silent.length) { status('Nenhuma pausa longa encontrada com essa configuração.'); return 0; }
+  return out;
+}
+async function removeSilence() {
+  const vids = usedVideos(); if (!vids.length) { status('Não há vídeos com som na linha do tempo.'); return 0; }
+  const sil = {};
+  for (const m of vids) { status(`Analisando o áudio de ${label(m)}…`); sil[media.indexOf(m)] = silences(await mediaAudio(m)); }
   const before = total(); snap();
   let next = [];
   for (const c of clips) {
+    const list = sil[c.m];
+    if (!list) { next.push(c); continue; }
     let parts = [[c.a, c.b]];
-    for (const [a, b] of silent) parts = parts.flatMap(([x, y]) => (b <= x || a >= y) ? [[x, y]] : [[x, a], [b, y]].filter(([p, q]) => q - p > 0.08));
-    next = next.concat(parts.map(([a, b]) => ({ a, b, s: c.s })));
+    for (const [a, b] of list) parts = parts.flatMap(([x, y]) => (b <= x || a >= y) ? [[x, y]] : [[x, a], [b, y]].filter(([p, q]) => q - p > 0.08));
+    next = next.concat(parts.map(([a, b]) => ({ ...c, a, b })));
   }
-  clips = next; sel = clips.length ? 0 : -1; render();
+  clips = next; sel = clips.length ? 0 : -1; if (clips.length) enterClip(0, clips[0].a, false); render(); renderCaps();
   const cut = before - total();
-  status(`Pronto: ${br(cut.toFixed(1))} s de pausas removidos. Use Desfazer se não gostar.`);
+  status(cut > 0.05 ? `Pronto: ${br(cut.toFixed(1))} s de pausas removidos. Use Desfazer se não gostar.` : 'Nenhuma pausa longa encontrada com essa configuração.');
   return cut;
 }
-$('silence').onclick = () => run(async () => { try { await removeSilence(); } catch { status('Não consegui ler o áudio deste vídeo neste navegador.'); } });
+$('silence').onclick = () => run(async () => { try { await removeSilence(); } catch (err) { status('Não consegui ler o áudio: ' + err.message); } });
 
 async function run(fn) {
   stopPreview();
-  // ainda dentro do toque do usuário: libera o áudio e o vídeo para uso posterior (exigência do iPhone)
+  // ainda dentro do toque do usuário: libera o áudio e os vídeos para uso posterior (exigência do iPhone)
   try {
     ensureAudio(); ac.resume();
-    if (decodeBroken && v.paused) { const g = mon.gain.value; mon.gain.value = 0; unlockP = v.play().then(() => { v.pause(); mon.gain.value = g; }, () => { mon.gain.value = g; }); }
+    if (decodeBroken) {
+      const g = mon.gain.value; mon.gain.value = 0;
+      unlockPs = usedVideos().filter(m => !m.audio).map(m => m.el.play().then(() => m.el.pause(), () => {}));
+      Promise.all(unlockPs).then(() => { mon.gain.value = g; });
+    }
   } catch {}
   busy = true; render();
   try { await fn(); } finally { busy = false; render(); }
@@ -786,13 +929,13 @@ self.onmessage = async e => {
     const chunks = [];
     for (let i = 0; i < pieces.length; i++) {
       self.postMessage({ type: 'run', i, n: pieces.length });
-      const { audio, off } = pieces[i];
+      const { audio, off, m } = pieces[i];
       const secs = audio.length / 16000;
       const out = await asr(audio, { language: 'portuguese', task: 'transcribe', return_timestamps: true,
         max_new_tokens: Math.min(440, Math.ceil(secs * 7) + 24), no_repeat_ngram_size: 5 });
-      for (const c of (out.chunks || [{ text: out.text, timestamp: [0, audio.length / 16000] }])) {
+      for (const c of (out.chunks || [{ text: out.text, timestamp: [0, secs] }])) {
         const [a, b] = c.timestamp || [0, null];
-        chunks.push({ text: c.text, timestamp: [(a || 0) + off, b == null ? null : b + off] });
+        chunks.push({ m, text: c.text, timestamp: [(a || 0) + off, b == null ? null : b + off] });
       }
     }
     self.postMessage({ type: 'done', chunks });
@@ -841,63 +984,75 @@ function dedupe(w) {
   return w;
 }
 function applyTranscript(chunks) {
-  const maxW = Number($('words').value), out = [];
+  const maxW = Number($('words').value), out = [], def = clips[ci] ? clips[ci].m : 0;
+  const ms = new Set(chunks.map(ch => ch.m ?? def));
   chunks.forEach((ch, i) => {
+    const m = ch.m ?? def;
     const words = dedupe(String(ch.text || '').trim().split(/\s+/).filter(Boolean)); if (!words.length) return;
     let [a, b] = ch.timestamp || [0, null];
-    if (b == null) b = chunks[i + 1]?.timestamp?.[0] ?? a + Math.max(1.5, words.length * 0.35);
+    const nx = chunks[i + 1];
+    if (b == null) b = (nx && (nx.m ?? def) === m ? nx.timestamp?.[0] : null) ?? a + Math.max(1.5, words.length * 0.35);
     if (b <= a) b = a + 0.5;
     const groups = []; for (let k = 0; k < words.length; k += maxW) groups.push(words.slice(k, k + maxW));
     const lens = groups.map(g => g.join(' ').length + 1), tot = lens.reduce((x, y) => x + y, 0);
     let t = a;
-    groups.forEach((g, k) => { const d = (b - a) * lens[k] / tot; out.push({ a: t, b: t + d, text: g.join(' ') }); t += d; });
+    groups.forEach((g, k) => { const d = (b - a) * lens[k] / tot; out.push({ m, a: t, b: t + d, text: g.join(' ') }); t += d; });
   });
-  captions = out; renderCaps();
+  captions = captions.filter(c => !ms.has(c.m)).concat(out);
+  captions.sort((x, y) => (outOfMedia(x.m, x.a)?.o ?? 1e9) - (outOfMedia(y.m, y.a)?.o ?? 1e9));
+  renderCaps(); dirty = true;
   return out.length;
 }
 async function genCaptions() {
   if (!window.Worker) throw new Error('este navegador não tem suporte');
-  status('Preparando o áudio…'); $('asrProg').hidden = false; $('asrProg').removeAttribute('value'); $('asrStop').hidden = false;
+  const vids = usedVideos(); if (!vids.length) { status('Não há vídeos com fala na linha do tempo.'); return 0; }
+  $('asrProg').hidden = false; $('asrProg').removeAttribute('value'); $('asrStop').hidden = false;
   keepAwake(true);
-  const { data } = await decodeFile(16000);
-  const all = splitAudio(data), secs = data.length / 16000;
-  const voiced = a => { const win = 320, thr = Math.pow(10, Number($('sDb').value) / 20); let on = 0, n = 0;
+  let pieces = [], secs = 0;
+  const thr = Math.pow(10, Number($('sDb').value) / 20);
+  const voiced = a => { const win = 320; let on = 0, n = 0;
     for (let w = 0; w + win <= a.length; w += win) { let e = 0; for (let j = w; j < w + win; j++) e += a[j] * a[j]; n++; if (Math.sqrt(e / win) > thr) on++; }
     return n && on / n > 0.08; };
-  const pieces = all.filter(p => voiced(p.audio));
-  if (!pieces.length) { status('Não encontrei fala neste vídeo.'); return 0; }
-  const device = !isMobile && navigator.gpu ? 'webgpu' : 'wasm';
-  if (!worker) worker = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' })), { type: 'module' });
-  const files = {}, t0 = performance.now();
-  let phase = 'load', piece = 0, n = pieces.length, pieceT = t0, last = t0;
-  const clock = setInterval(() => {
-    const el = Math.round((performance.now() - pieceT) / 1000), quiet = (performance.now() - last) / 1000;
-    if (phase === 'run') {
-      const slow = el > (isMobile ? 150 : 60) ? ' Está demorando: mantenha a tela acesa e este app aberto.' : '';
-      status(`Transcrevendo ${n > 1 ? `parte ${piece + 1} de ${n} ` : ''}(${fmt(secs)} de áudio no total)… ${fmt(el)}.${slow}`);
-    } else if (phase === 'load' && quiet > 45) status('O download do modelo parou de avançar. Verifique a internet; você pode cancelar e tentar de novo.');
-  }, 1000);
   try {
-    const chunks = await new Promise((res, rej) => {
-      asrCancel = () => rej(new Error('cancelado'));
-      worker.onerror = e => rej(new Error(e.message || 'não consegui iniciar o reconhecimento de fala'));
-      worker.onmessage = ({ data: m }) => {
-        last = performance.now();
-        if (m.type === 'load' && m.p.status === 'progress' && m.p.total && m.p.file) {
-          files[m.p.file] = [m.p.loaded, m.p.total];
-          const l = Object.values(files).reduce((s, f) => s + f[0], 0), t = Object.values(files).reduce((s, f) => s + f[1], 0);
-          $('asrProg').value = l / t; status(`Baixando o modelo de fala: ${(l / 1048576).toFixed(0)} de ${(t / 1048576).toFixed(0)} MB (só na primeira vez)…`);
-        } else if (m.type === 'info') status(m.msg);
-        else if (m.type === 'run') { phase = 'run'; piece = m.i; n = m.n; pieceT = performance.now(); $('asrProg').value = m.i / m.n; }
-        else if (m.type === 'done') res(m.chunks);
-        else if (m.type === 'error') rej(new Error(m.msg));
-      };
-      worker.postMessage({ pieces, model: $('model').value, device }, pieces.map(p => p.audio.buffer));
-    });
-    const k = applyTranscript(chunks);
-    status(k ? `${k} legendas criadas em ${fmt((performance.now() - t0) / 1000)}. Confira o texto na seção Legendas.` : 'Não encontrei fala neste vídeo.');
-    return k;
-  } finally { clearInterval(clock); asrCancel = null; $('asrProg').hidden = true; $('asrStop').hidden = true; keepAwake(false); }
+    for (const m of vids) {
+      status(`Preparando o áudio de ${label(m)}…`);
+      const data = (await mediaAudio(m)).slice(); secs += data.length / 16000;
+      pieces = pieces.concat(splitAudio(data).filter(p => voiced(p.audio)).map(p => ({ ...p, m: media.indexOf(m) })));
+    }
+    if (!pieces.length) { status('Não encontrei fala nos vídeos.'); return 0; }
+    const device = !isMobile && navigator.gpu ? 'webgpu' : 'wasm';
+    if (!worker) worker = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' })), { type: 'module' });
+    const files = {}, t0 = performance.now();
+    let phase = 'load', piece = 0, n = pieces.length, pieceT = t0, last = t0;
+    const clock = setInterval(() => {
+      const el = Math.round((performance.now() - pieceT) / 1000), quiet = (performance.now() - last) / 1000;
+      if (phase === 'run') {
+        const slow = el > (isMobile ? 150 : 60) ? ' Está demorando: mantenha a tela acesa e este app aberto.' : '';
+        status(`Transcrevendo ${n > 1 ? `parte ${piece + 1} de ${n} ` : ''}(${fmt(secs)} de áudio no total)… ${fmt(el)}.${slow}`);
+      } else if (phase === 'load' && quiet > 45) status('O download do modelo parou de avançar. Verifique a internet; você pode cancelar e tentar de novo.');
+    }, 1000);
+    try {
+      const chunks = await new Promise((res, rej) => {
+        asrCancel = () => rej(new Error('cancelado'));
+        worker.onerror = e => rej(new Error(e.message || 'não consegui iniciar o reconhecimento de fala'));
+        worker.onmessage = ({ data: msg }) => {
+          last = performance.now();
+          if (msg.type === 'load' && msg.p.status === 'progress' && msg.p.total && msg.p.file) {
+            files[msg.p.file] = [msg.p.loaded, msg.p.total];
+            const l = Object.values(files).reduce((s, f) => s + f[0], 0), t = Object.values(files).reduce((s, f) => s + f[1], 0);
+            $('asrProg').value = l / t; status(`Baixando o modelo de fala: ${(l / 1048576).toFixed(0)} de ${(t / 1048576).toFixed(0)} MB (só na primeira vez)…`);
+          } else if (msg.type === 'info') status(msg.msg);
+          else if (msg.type === 'run') { phase = 'run'; piece = msg.i; n = msg.n; pieceT = performance.now(); $('asrProg').value = msg.i / msg.n; }
+          else if (msg.type === 'done') res(msg.chunks);
+          else if (msg.type === 'error') rej(new Error(msg.msg));
+        };
+        worker.postMessage({ pieces, model: $('model').value, device }, pieces.map(p => p.audio.buffer));
+      });
+      const k = applyTranscript(chunks);
+      status(k ? `${k} legendas criadas em ${fmt((performance.now() - t0) / 1000)}. Confira o texto na seção Legendas.` : 'Não encontrei fala nos vídeos.');
+      return k;
+    } finally { clearInterval(clock); }
+  } finally { asrCancel = null; $('asrProg').hidden = true; $('asrStop').hidden = true; keepAwake(false); }
 }
 $('asrStop').onclick = () => { worker?.terminate(); worker = null; asrCancel?.(); };
 const asrFail = (err, pre) => {
@@ -912,56 +1067,53 @@ $('quick').onclick = () => run(async () => {
   try {
     const cut = await removeSilence();
     const n = await genCaptions();
-    if (!$('trans').value || $('trans').value === 'none') $('trans').value = 'dissolve';
+    if ($('trans').value === 'none') $('trans').value = 'dissolve';
     status(`Edição automática pronta: ${br((cut || 0).toFixed(1))} s de pausas removidos e ${n} legendas criadas. Confira na prévia.`);
   } catch (err) { asrFail(err, 'A edição automática parou: '); }
 });
 
 // ---------- IA: estabilizador ----------
 function smoothStab() {
-  if (!stab.raw) return;
   const [secs, zoom] = $('stabStr').value.split(',').map(Number);
-  const { T, X, Y, sw, sh } = stab.raw, n = T.length;
-  const fps = n > 1 ? (n - 1) / Math.max(0.001, T[n - 1] - T[0]) : 30, r = Math.max(1, Math.round(fps * secs / 2));
-  const pre = a => { const p = new Float64Array(n + 1); for (let i = 0; i < n; i++) p[i + 1] = p[i] + a[i]; return p; };
-  const px = pre(X), py = pre(Y);
-  stab.t = Float64Array.from(T); stab.x = new Float32Array(n); stab.y = new Float32Array(n); stab.zoom = zoom;
-  for (let i = 0; i < n; i++) {
-    const a = Math.max(0, i - r), b = Math.min(n, i + r + 1), m = b - a;
-    stab.x[i] = ((px[b] - px[a]) / m - X[i]) / sw;
-    stab.y[i] = ((py[b] - py[a]) / m - Y[i]) / sh;
+  for (const m of media) {
+    if (!m.stab?.raw) continue;
+    const { T, X, Y, sw, sh } = m.stab.raw, n = T.length;
+    const fps = n > 1 ? (n - 1) / Math.max(0.001, T[n - 1] - T[0]) : 30, r = Math.max(1, Math.round(fps * secs / 2));
+    const pre = a => { const p = new Float64Array(n + 1); for (let i = 0; i < n; i++) p[i + 1] = p[i] + a[i]; return p; };
+    const px = pre(X), py = pre(Y), st = m.stab;
+    st.t = Float64Array.from(T); st.x = new Float32Array(n); st.y = new Float32Array(n); st.zoom = zoom;
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, i - r), b = Math.min(n, i + r + 1), k = b - a;
+      st.x[i] = ((px[b] - px[a]) / k - X[i]) / sw;
+      st.y[i] = ((py[b] - py[a]) / k - Y[i]) / sh;
+    }
   }
   dirty = true;
 }
-async function analyzeStab() {
-  const sw = 192, sh = Math.max(16, Math.round(192 * v.videoHeight / v.videoWidth));
+async function analyzeOne(m, k, nV) {
+  const el = m.el, sw = 192, sh = Math.max(16, Math.round(192 * m.h / m.w));
   const cv = document.createElement('canvas'); cv.width = sw; cv.height = sh;
   const c2 = cv.getContext('2d', { willReadFrequently: true });
-  const a0 = Math.min(...clips.map(c => c.a)), b0 = Math.max(...clips.map(c => c.b));
+  const mine = clips.filter(c => media[c.m] === m), a0 = Math.min(...mine.map(c => c.a)), b0 = Math.max(...mine.map(c => c.b));
   const R = 8, T = [], X = [], Y = [];
   let prev = null, cx = 0, cy = 0;
-  ensureAudio(); v.muted = true; v.playbackRate = 1;
-  await new Promise(r => { v.addEventListener('seeked', r, { once: true }); v.currentTime = a0; });
-  $('stabProg').hidden = false; $('stabProg').value = 0;
+  el.muted = true; el.playbackRate = 1;
+  await new Promise(r => { el.addEventListener('seeked', r, { once: true }); el.currentTime = a0; });
   const gray = () => {
-    c2.drawImage(v, 0, 0, sw, sh);
+    c2.drawImage(el, 0, 0, sw, sh);
     const d = c2.getImageData(0, 0, sw, sh).data, g = new Float32Array(sw * sh);
     for (let i = 0; i < g.length; i++) g[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
     return g;
   };
   const sad = (cur, dx, dy) => {
     let s = 0;
-    for (let y = R; y < sh - R; y += 2) {
-      const o1 = y * sw, o2 = (y + dy) * sw + dx;
-      for (let x = R; x < sw - R; x += 2) s += Math.abs(cur[o2 + x] - prev[o1 + x]);
-    }
+    for (let y = R; y < sh - R; y += 2) { const o1 = y * sw, o2 = (y + dy) * sw + dx; for (let x = R; x < sw - R; x += 2) s += Math.abs(cur[o2 + x] - prev[o1 + x]); }
     return s;
   };
-  const sub = (l, m, r) => { const den = l - 2 * m + r; return den > 0 ? 0.5 * (l - r) / den : 0; };
+  const sub = (l, mm, r) => { const den = l - 2 * mm + r; return den > 0 ? 0.5 * (l - r) / den : 0; };
   await new Promise(res => {
     const step = (now, meta) => {
-      const t = meta ? meta.mediaTime : v.currentTime;
-      const cur = gray();
+      const t = meta ? meta.mediaTime : el.currentTime, cur = gray();
       if (prev) {
         let best = Infinity, bx = 0, by = 0;
         for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { const s = sad(cur, dx, dy); if (s < best) { best = s; bx = dx; by = dy; } }
@@ -971,21 +1123,29 @@ async function analyzeStab() {
         cx += fx; cy += fy;
       }
       T.push(t); X.push(cx); Y.push(cy); prev = cur;
-      $('stabProg').value = (t - a0) / (b0 - a0); status(`Analisando o movimento… ${Math.round((t - a0) / (b0 - a0) * 100)}%`);
-      if (t >= b0 - 0.05 || v.ended || cancelled) return res();
+      const p = (k + (t - a0) / (b0 - a0)) / nV;
+      $('stabProg').value = p; status(`Analisando o movimento de ${label(m)}… ${Math.round(p * 100)}%`);
+      if (t >= b0 - 0.05 || el.ended) return res();
       next();
     };
-    const next = () => v.requestVideoFrameCallback ? v.requestVideoFrameCallback(step) : requestAnimationFrame(() => step(0, null));
-    next(); v.play().catch(res);
+    const next = () => el.requestVideoFrameCallback ? el.requestVideoFrameCallback(step) : requestAnimationFrame(() => step(0, null));
+    next(); el.play().catch(res);
   });
-  v.pause(); v.muted = false; $('stabProg').hidden = true;
-  if (T.length < 3) throw new Error('vídeo curto demais');
-  stab.raw = { T, X, Y, sw, sh }; smoothStab();
-  $('stabOn').disabled = false; $('stabOn').checked = true;
-  const moved = Math.max(...X) - Math.min(...X) + Math.max(...Y) - Math.min(...Y);
+  el.pause(); el.muted = false;
+  if (T.length >= 3) m.stab = { raw: { T, X, Y, sw, sh } };
+  return T.length >= 3 ? Math.max(...X) - Math.min(...X) + Math.max(...Y) - Math.min(...Y) : 0;
+}
+async function analyzeStab() {
+  const vids = usedVideos(); if (!vids.length) return status('Não há vídeos na linha do tempo.');
+  $('stabProg').hidden = false; $('stabProg').value = 0;
+  let moved = 0;
+  try { for (let k = 0; k < vids.length; k++) moved = Math.max(moved, await analyzeOne(vids[k], k, vids.length)); }
+  finally { $('stabProg').hidden = true; }
+  smoothStab(); $('stabOn').disabled = false; $('stabOn').checked = true;
+  if (clips[ci]) enterClip(ci, clips[ci].a, false);
   status(moved < 2 ? 'Análise pronta. A imagem já estava bem firme, então a correção é pequena.' : 'Estabilização aplicada. Compare ligando e desligando a opção.');
 }
-$('stab').onclick = () => run(async () => { try { await analyzeStab(); } catch (err) { v.muted = false; $('stabProg').hidden = true; status('Não consegui analisar o vídeo: ' + err.message); } });
+$('stab').onclick = () => run(async () => { try { await analyzeStab(); } catch (err) { status('Não consegui analisar o vídeo: ' + err.message); } });
 $('stabStr').onchange = smoothStab;
 $('stabOn').onchange = () => { dirty = true; };
 
@@ -995,7 +1155,7 @@ const mime = ['video/mp4;codecs="avc1.640028,mp4a.40.2"', 'video/mp4;codecs=avc1
 $('codec').textContent = !mime ? 'Este navegador não consegue gravar vídeo. Use o Chrome ou o Edge atualizados.'
   : mime.startsWith('video/mp4') ? 'Saída: MP4.' : 'Saída: WebM (este navegador não grava MP4; no Chrome atualizado sai MP4).';
 const frame = () => new Promise(r => requestAnimationFrame(r));
-const seekTo = t => new Promise(r => { v.addEventListener('seeked', r, { once: true }); v.currentTime = t; });
+const seekEl = (el, t) => new Promise(r => { el.addEventListener('seeked', r, { once: true }); el.currentTime = t; });
 
 $('export').onclick = async () => {
   if (!mime) return status('Este navegador não consegue gravar vídeo.');
@@ -1009,31 +1169,38 @@ $('export').onclick = async () => {
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: W * H > 1.5e6 ? 10e6 : 5e6, audioBitsPerSecond: 192e3 });
   const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
   const done = new Promise(r => rec.onstop = r);
-  mon.gain.value = 0.25; v.muted = false;
+  mon.gain.value = 0.25;
   rec.start(500); rec.pause();
   let acc = 0;
-  const paint = () => { compose(comp, ctx, W, H, v.currentTime, true); compose(pcomp, sctx, stage.width, stage.height, v.currentTime, true); };
+  const paint = () => {
+    compose(comp, ctx, W, H, true); compose(pcomp, sctx, stage.width, stage.height, true);
+    const o = outNow(); applyVol(o); $('prog').value = o / dTot; status(`Exportando… ${Math.round(o / dTot * 100)}%`);
+  };
   try {
-    for (const c of clips) {
-      if (cancelled) break;
-      await seekTo(c.a + 0.001);
-      v.playbackRate = c.s; paint();
-      syncMusic(acc); applyVol(acc);
-      rec.resume(); await v.play();
-      while (!cancelled && v.currentTime < c.b - 0.02 && !v.ended) {
-        await frame();
-        if (v.seeking) continue;
-        paint();
-        const o = outOf(v.currentTime); applyVol(o);
-        $('prog').value = o / dTot; status(`Exportando… ${Math.round(o / dTot * 100)}%`);
+    for (let i = 0; i < clips.length && !cancelled; i++) {
+      const c = clips[i], m = mOf(c);
+      for (const x of media) if (x.kind === 'video' && x !== m) x.el.pause();
+      ci = i;
+      if (m.kind === 'video') {
+        await seekEl(m.el, c.a + 0.001);
+        m.el.playbackRate = c.s; m.el.muted = false; paint();
+        syncMusic(acc); rec.resume(); await m.el.play();
+        while (!cancelled && m.el.currentTime < c.b - 0.02 && !m.el.ended) { await frame(); if (!m.el.seeking) paint(); }
+        m.el.pause();
+      } else {
+        imgT = c.a; paint(); syncMusic(acc); rec.resume();
+        const t0 = performance.now();
+        while (!cancelled) { await frame(); imgT = c.a + (performance.now() - t0) / 1000; if (imgT >= c.b) break; paint(); }
       }
-      v.pause(); music.pause(); rec.pause();
+      music.pause(); rec.pause();
       acc += dur(c);
     }
   } catch (err) { cancelled = true; status('A exportação foi interrompida: ' + err.message); }
   rec.stop(); await done; keepAwake(false);
-  v.playbackRate = 1; mon.gain.value = 1; exporting = false;
-  $('cancel').hidden = true; $('prog').hidden = true; render();
+  mon.gain.value = 1; exporting = false;
+  $('cancel').hidden = true; $('prog').hidden = true;
+  if (clips.length) enterClip(0, clips[0].a, false);
+  render();
   if (cancelled) { if (!$('status').textContent.startsWith('A export')) status('Exportação cancelada.'); return; }
   const type = mime.split(';')[0], ext = type === 'video/mp4' ? 'mp4' : 'webm';
   const blob = new Blob(chunks, { type }), u = URL.createObjectURL(blob);
@@ -1048,28 +1215,31 @@ $('cancel').onclick = () => { cancelled = true; };
 const settingIds = ['fmt', 'fit', 'trans', 'transDur', 'capAnim', 'capPos', 'capSize', 'capColor', 'capHl', 'capKaraoke', 'capUpper', 'capBox', 'volV', 'volM', 'fade', 'words', 'model'];
 $('save').onclick = () => {
   const settings = {}; for (const id of settingIds) settings[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value;
-  const data = { version: 3, source: $('file').files[0]?.name, clips, captions, texts, settings };
+  const data = { version: 5, media: media.map(m => ({ name: m.name, kind: m.kind })), clips, captions, texts, settings };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), u = URL.createObjectURL(blob), a = document.createElement('a');
   a.href = u; a.download = 'projeto-criativo.json'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000);
 };
 $('load').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
+  e.target.value = '';
   try {
     const d = JSON.parse(await f.text());
-    if (Array.isArray(d.clips) && v.duration) {
-      snap();
-      clips = d.clips.map(c => Array.isArray(c) ? { a: +c[0], b: +c[1], s: 1 } : { a: +c.a, b: +c.b, s: SPEEDS.includes(+c.s) ? +c.s : 1 }).filter(c => c.b > c.a);
-      sel = clips.length ? 0 : -1;
-    }
-    if (Array.isArray(d.captions)) captions = d.captions.map(c => ({ a: +c.a, b: +c.b, text: String(c.text ?? '') })).filter(c => c.b > c.a);
+    const savedMedia = d.media || [{ name: d.source, kind: 'video' }];
+    const match = savedMedia.length <= media.length && savedMedia.every((sm, i) => media[i].kind === sm.kind);
+    let msg = 'Projeto aberto.';
+    if (match && Array.isArray(d.clips)) {
+      stopPreview(); snap();
+      clips = d.clips.map(c => Array.isArray(c) ? { m: 0, a: +c[0], b: +c[1], s: 1 } : { m: Number(c.m) || 0, a: +c.a, b: +c.b, s: SPEEDS.includes(+c.s) ? +c.s : 1, kb: !!c.kb })
+        .filter(c => c.b > c.a && media[c.m]);
+      captions = (d.captions || []).map(c => ({ m: Number(c.m) || 0, a: +c.a, b: +c.b, text: String(c.text ?? '') })).filter(c => c.b > c.a && media[c.m]);
+      sel = clips.length ? 0 : -1; if (clips.length) enterClip(0, clips[0].a, false);
+    } else msg = 'Textos e ajustes aplicados. Para recuperar os cortes, adicione os mesmos arquivos na mesma ordem (' + savedMedia.map(x => x.name).join(', ') + ') e abra o projeto de novo.';
     if (Array.isArray(d.texts)) texts = d.texts.map(t => ({ text: String(t.text ?? ''), pos: t.pos || 'bot', size: Number(t.size) || 7, from: t.from ?? '', to: t.to ?? '', color: t.color || '#ffffff', hl: t.hl || '#facc15', anim: t.anim || 'none', box: !!t.box, boxColor: t.boxColor || '#8b5cf6' }));
     const s = d.settings || { fmt: d.format, fit: d.fit };
     for (const id of settingIds) if (s[id] !== undefined) { if ($(id).type === 'checkbox') $(id).checked = !!s[id]; else $(id).value = s[id]; }
     $('volVV').textContent = $('volV').value; $('volMV').textContent = $('volM').value; $('transDurV').textContent = br($('transDur').value);
-    sizeStage(); renderTexts(); renderCaps();
-    status(v.duration ? 'Projeto aberto.' : 'Projeto aberto. Importe o vídeo original e abra o projeto de novo para aplicar os cortes.');
+    sizeStage(); renderTexts(); renderCaps(); render(); status(msg);
   } catch { status('Não consegui ler esse arquivo de projeto.'); }
-  e.target.value = '';
 };
 
 // ---------- atalhos ----------
@@ -1080,7 +1250,8 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); $('del').click(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $('undo').click(); }
 });
-window.__studio = { applyTranscript, forceCapture() { decodeBroken = true; audioCache = null; }, get clips() { return clips; }, get captions() { return captions; }, get stab() { return stab; } };
+window.__studio = { applyTranscript, forceCapture() { decodeBroken = true; for (const m of media) m.audio = null; },
+  get clips() { return clips; }, get captions() { return captions; }, get media() { return media; }, get ci() { return ci; } };
 sizeStage(); renderCaps(); render();
 }
 </script>
