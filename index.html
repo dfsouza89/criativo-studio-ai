@@ -65,7 +65,7 @@ kbd{background:#33294a;border-radius:5px;padding:1px 6px;font-size:12px}
 <main>
 <header>
   <div><small>UNIVERSO CRIATIVO STUDIO</small><h1>Criativo Studio AI</h1></div>
-  <small>Versão 0.3.2</small>
+  <small>Versão 0.4</small>
 </header>
 
 <div class="grid">
@@ -184,13 +184,24 @@ kbd{background:#33294a;border-radius:5px;padding:1px 6px;font-size:12px}
     <label class="check"><input id="capKaraoke" type="checkbox" checked> Destacar a palavra falada</label>
     <label class="check"><input id="capUpper" type="checkbox" checked> Letras maiúsculas</label>
     <label class="check"><input id="capBox" type="checkbox"> Faixa escura atrás</label>
+    <label for="capAnim">Animação</label>
+    <select id="capAnim">
+      <option value="grow" selected>Palavra falada cresce</option>
+      <option value="reveal">Palavras surgem conforme a fala</option>
+      <option value="pop">Pop (a legenda surge crescendo)</option>
+      <option value="fall">Palavras caem de cima</option>
+      <option value="rise">Palavras sobem</option>
+      <option value="fade">Aparecer suave</option>
+      <option value="none">Sem animação</option>
+    </select>
+    <p class="muted" style="margin:6px 0 0">Para destacar uma palavra (maior e na cor de destaque), escreva entre asteriscos: <b>*incrível*</b>.</p>
     <div id="caps"></div>
     <div class="row" style="margin-top:8px"><button id="capAdd" class="ghost" disabled>+ Legenda no cursor</button><button id="capClear" class="ghost" disabled>Apagar todas</button></div>
   </details>
 
   <details open>
     <summary>Textos</summary>
-    <p class="muted" style="margin:0">Nome do produto, preço, chamada para ação. Tempo em segundos do vídeo final; em branco vale para o vídeo todo.</p>
+    <p class="muted" style="margin:0">Nome do produto, preço, chamada para ação. Tempo em segundos do vídeo final; em branco vale para o vídeo todo. Palavra entre asteriscos, como <b>*R$ 29,90*</b>, fica maior e na cor de destaque.</p>
     <div id="texts"></div>
     <button id="addText" class="ghost" style="width:100%">+ Adicionar texto</button>
   </details>
@@ -342,66 +353,111 @@ function compose(comp, ctx, W, H, srcT, live) {
   for (const t of texts) {
     if (!t.text.trim()) continue;
     const a = t.from === '' ? 0 : Number(t.from), b = t.to === '' ? Infinity : Number(t.to);
-    if (outT >= a && outT <= b) drawText(ctx, W, H, t);
+    if (outT >= a && outT <= b) drawText(ctx, W, H, t, outT - a, b - outT);
   }
   drawCaption(ctx, W, H, srcT);
 }
 
-function wrapWords(ctx, words, max) {
-  const sp = ctx.measureText(' ').width, lines = [];
-  let cur = [], w = 0;
-  words.forEach((wd, i) => {
-    const ww = ctx.measureText(wd).width;
-    if (cur.length && w + sp + ww > max) { lines.push({ items: cur, w }); cur = []; w = 0; }
-    w += (cur.length ? sp : 0) + ww; cur.push({ i, wd, ww });
-  });
-  if (cur.length) lines.push({ items: cur, w });
-  return { lines, sp };
+// ---------- texto animado ----------
+// *palavra* entre asteriscos = destaque (maior e na cor de destaque). Vale para textos e legendas.
+function parseWords(text, upper) {
+  let on = false; const out = [];
+  for (const line of String(text).split('\n')) {
+    line.trim().split(/\s+/).filter(Boolean).forEach((raw, k) => {
+      let w = raw, e = on;
+      if (w.startsWith('*')) { w = w.slice(1); e = true; on = true; }
+      const m = w.match(/\*([.,!?:;…"')]*)$/);
+      if (m) { w = w.slice(0, m.index) + m[1]; on = false; }
+      w = w.replace(/\*/g, '');
+      if (w) out.push({ w: upper ? w.toUpperCase() : w, e, br: k === 0 && out.length > 0 });
+    });
+  }
+  return out;
 }
-function drawText(ctx, W, H, t) {
-  const fs = Math.round(Math.min(W, H) * t.size / 100), lh = fs * 1.18, pad = fs * 0.35;
-  ctx.font = `800 ${fs}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const lines = t.text.split('\n').flatMap(par => wrapWords(ctx, par.split(' '), W * 0.84).lines.map(l => l.items.map(x => x.wd).join(' ')));
-  const h = lines.length * lh;
-  const y = t.pos === 'top' ? H * 0.1 : t.pos === 'mid' ? H / 2 - h / 2 : H * 0.9 - h;
-  lines.forEach((ln, k) => {
-    const cy = y + k * lh + lh / 2;
-    if (t.box) {
-      const w = ctx.measureText(ln).width + pad * 2.4;
-      ctx.fillStyle = t.boxColor; ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(W / 2 - w / 2, cy - lh / 2, w, lh, fs * 0.22) : ctx.rect(W / 2 - w / 2, cy - lh / 2, w, lh);
-      ctx.fill();
-    } else { ctx.lineJoin = 'round'; ctx.lineWidth = fs * 0.14; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(ln, W / 2, cy); }
-    ctx.fillStyle = t.color; ctx.fillText(ln, W / 2, cy);
+const easeOut = p => 1 - (1 - p) ** 3;
+const easeBack = p => { const c = 1.9; return 1 + (c + 1) * (p - 1) ** 3 + c * (p - 1) ** 2; };
+const clamp01 = x => Math.max(0, Math.min(1, x));
+// desenha um bloco de palavras com quebra de linha, destaque e animação
+function drawWords(ctx, W, H, o) {
+  const words = o.words; if (!words.length) return;
+  const ES = 1.35, sizeOf = it => o.fs * (it.e ? ES : 1);
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  const font = sz => `${o.weight} ${Math.round(sz)}px ${FONT}`;
+  // medir e quebrar linhas
+  const lines = []; let cur = [], lw = 0;
+  words.forEach((it, i) => {
+    ctx.font = font(sizeOf(it)); it.tw = ctx.measureText(it.w).width; it.ww = it.tw * (o.grow || o.reveal ? 1.16 : 1);
+    ctx.font = font(o.fs); const sp = ctx.measureText(' ').width;
+    if (cur.length && (it.br || lw + sp + it.ww > o.maxW)) { lines.push({ items: cur, w: lw }); cur = []; lw = 0; }
+    it.x = lw + (cur.length ? sp : 0); lw = it.x + it.ww; it.i = i; cur.push(it);
+  });
+  if (cur.length) lines.push({ items: cur, w: lw });
+  for (const ln of lines) ln.h = Math.max(...ln.items.map(sizeOf)) * 1.18;
+  const total = lines.reduce((s, l) => s + l.h, 0);
+  let y = o.anchor === 'top' ? o.y : o.anchor === 'bottom' ? o.y - total : o.y - total / 2;
+  const T = o.t, n = words.length, stag = o.anim === 'type' ? 0.09 : o.anim === 'fall' || o.anim === 'rise' ? 0.07 : 0;
+  const exitA = Number.isFinite(o.left) ? clamp01(o.left / 0.3) : 1;
+  for (const ln of lines) {
+    const cy = y + ln.h / 2, x0 = W / 2 - ln.w / 2;
+    if (o.lineBox) {
+      const p0 = clamp01((T - ln.items[0].i * stag) / 0.35);
+      ctx.save(); ctx.globalAlpha = (o.anim === 'none' ? 1 : easeOut(p0)) * exitA; ctx.fillStyle = o.lineBox; ctx.beginPath();
+      const pad = o.fs * 0.35, bx = x0 - pad, bw = ln.w + pad * 2, r = o.fs * 0.22;
+      ctx.roundRect ? ctx.roundRect(bx, cy - ln.h / 2, bw, ln.h, r) : ctx.rect(bx, cy - ln.h / 2, bw, ln.h);
+      ctx.fill(); ctx.restore();
+    }
+    for (const it of ln.items) {
+      const sz = sizeOf(it), lt = T - it.i * stag;
+      if (o.reveal && it.i > o.active) continue;
+      if (o.anim === 'type' && lt < 0) continue;
+      let p = clamp01(lt / (o.anim === 'pop' ? 0.35 : 0.45)), dx = 0, dy = 0, sc = 1, al = 1;
+      switch (o.anim) {
+        case 'fall': dy = -(1 - easeBack(p)) * H * 0.22; al = clamp01(p * 3); break;
+        case 'rise': dy = (1 - easeOut(p)) * H * 0.08; al = clamp01(p * 2); break;
+        case 'pop': sc = Math.max(0.01, easeBack(p)); break;
+        case 'slide': dx = -(1 - easeOut(p)) * W * 0.6; al = clamp01(p * 2); break;
+        case 'fade': al = easeOut(p); break;
+      }
+      const isAct = o.active === it.i;
+      if (o.reveal && isAct) { const q = clamp01((o.t - o.actT) / 0.18); sc *= 0.6 + 0.4 * easeBack(q); }
+      if (o.grow && isAct) sc *= 1.15;
+      const cx = x0 + it.x + it.ww / 2;
+      ctx.save(); ctx.globalAlpha = al * exitA;
+      ctx.translate(cx + dx, cy + dy); if (sc !== 1) ctx.scale(sc, sc);
+      ctx.font = font(sz); ctx.textAlign = 'center';
+      if (o.stroke) { ctx.lineJoin = 'round'; ctx.lineWidth = sz * o.stroke; ctx.strokeStyle = 'rgba(0,0,0,.9)'; ctx.strokeText(it.w, 0, 0); }
+      ctx.fillStyle = it.e || (o.kara && isAct) ? o.hl : o.color;
+      ctx.fillText(it.w, 0, 0);
+      ctx.restore();
+    }
+    y += ln.h;
+  }
+}
+function drawText(ctx, W, H, t, sinceStart, left) {
+  const fs = Math.min(W, H) * t.size / 100;
+  drawWords(ctx, W, H, {
+    words: parseWords(t.text, false), fs, weight: 800, maxW: W * 0.84, color: t.color, hl: t.hl || '#facc15',
+    stroke: t.box ? 0 : 0.14, lineBox: t.box ? t.boxColor : null, anim: t.anim || 'none', t: sinceStart, left,
+    anchor: t.pos === 'top' ? 'top' : t.pos === 'mid' ? 'mid' : 'bottom', y: t.pos === 'top' ? H * 0.1 : t.pos === 'mid' ? H / 2 : H * 0.9
   });
 }
 function drawCaption(ctx, W, H, srcT) {
   const c = captions.find(c => srcT >= c.a && srcT < c.b);
   if (!c || !c.text.trim()) return;
-  const fs = Math.round(Math.min(W, H) * $('capSize').value / 100), lh = fs * 1.15;
-  ctx.font = `900 ${fs}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  const raw = $('capUpper').checked ? c.text.toUpperCase() : c.text;
-  const words = raw.trim().split(/\s+/);
-  const { lines, sp } = wrapWords(ctx, words, W * 0.86);
-  const chars = words.map(w => w.length + 1), tot = chars.reduce((a, b) => a + b, 0);
+  const words = parseWords(c.text, $('capUpper').checked);
+  if (!words.length) return;
+  const chars = words.map(w => w.w.length + 1), tot = chars.reduce((a, b) => a + b, 0);
   const frac = (srcT - c.a) / (c.b - c.a) * tot;
-  let acc = 0, act = 0; for (let k = 0; k < chars.length; k++) { if (frac >= acc) act = k; acc += chars[k]; }
-  const h = lines.length * lh, pos = $('capPos').value;
-  const y0 = (pos === 'high' ? H * 0.24 : pos === 'mid' ? H * 0.5 : H * 0.72) - h / 2;
-  lines.forEach((ln, k) => {
-    const cy = y0 + k * lh + lh / 2; let x = W / 2 - ln.w / 2;
-    if ($('capBox').checked) {
-      ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.beginPath();
-      const bx = x - fs * 0.35, bw = ln.w + fs * 0.7;
-      ctx.roundRect ? ctx.roundRect(bx, cy - lh / 2, bw, lh, fs * 0.2) : ctx.rect(bx, cy - lh / 2, bw, lh); ctx.fill();
-    }
-    for (const it of ln.items) {
-      ctx.lineJoin = 'round'; ctx.lineWidth = fs * 0.18; ctx.strokeStyle = '#000';
-      ctx.strokeText(it.wd, x, cy);
-      ctx.fillStyle = $('capKaraoke').checked && it.i === act ? $('capHl').value : $('capColor').value;
-      ctx.fillText(it.wd, x, cy);
-      x += it.ww + sp;
-    }
+  let acc = 0, act = 0, actT = 0;
+  for (let k = 0; k < chars.length; k++) { if (frac >= acc) { act = k; actT = acc / tot * (c.b - c.a); } acc += chars[k]; }
+  const mode = $('capAnim').value, pos = $('capPos').value;
+  drawWords(ctx, W, H, {
+    words, fs: Math.min(W, H) * $('capSize').value / 100, weight: 900, maxW: W * 0.86,
+    color: $('capColor').value, hl: $('capHl').value, kara: $('capKaraoke').checked, stroke: 0.18,
+    lineBox: $('capBox').checked ? 'rgba(0,0,0,.6)' : null,
+    anim: ['fall', 'pop', 'rise', 'fade'].includes(mode) ? mode : 'none', t: srcT - c.a,
+    active: act, actT, grow: mode === 'grow', reveal: mode === 'reveal',
+    anchor: 'mid', y: pos === 'high' ? H * 0.24 : pos === 'mid' ? H * 0.5 : H * 0.72
   });
 }
 
@@ -547,7 +603,9 @@ const textTpl = `<div class="head"><b>Texto</b><button class="ghost" data-act="r
 <div><label>Tamanho</label><input type="range" data-k="size" min="3" max="14" step="0.5"></div></div>
 <div class="two"><div><label>Aparece de (s)</label><input type="number" data-k="from" min="0" step="0.1" placeholder="início"></div>
 <div><label>Até (s)</label><input type="number" data-k="to" min="0" step="0.1" placeholder="fim"></div></div>
+<label>Animação de entrada</label><select data-k="anim"><option value="none">Nenhuma</option><option value="fall">Palavras caem de cima</option><option value="rise">Palavras sobem</option><option value="pop">Pop (surge crescendo)</option><option value="slide">Desliza da esquerda</option><option value="type">Máquina de escrever</option><option value="fade">Aparecer suave</option></select>
 <div class="row" style="align-items:center;margin-top:8px"><label style="margin:0">Cor</label><input type="color" data-k="color">
+<label style="margin:0">Destaque</label><input type="color" data-k="hl" aria-label="Cor do destaque">
 <label class="check" style="margin:0"><input type="checkbox" data-k="box"> Faixa atrás</label><input type="color" data-k="boxColor" aria-label="Cor da faixa"></div>`;
 function renderTexts() {
   const box = $('texts'); box.replaceChildren();
@@ -570,7 +628,7 @@ $('texts').addEventListener('click', e => {
 });
 $('addText').onclick = () => {
   const first = !texts.length;
-  texts.push({ text: first ? 'Nome do produto' : 'R$ 49,90', pos: first ? 'top' : 'bot', size: first ? 7 : 8, from: '', to: '', color: '#ffffff', box: !first, boxColor: '#8b5cf6' });
+  texts.push({ text: first ? 'Nome do *produto*' : 'Só hoje *R$ 49,90*', pos: first ? 'top' : 'bot', size: first ? 7 : 7, from: '', to: '', color: '#ffffff', hl: '#facc15', anim: first ? 'fall' : 'pop', box: false, boxColor: '#8b5cf6' });
   renderTexts();
 };
 
@@ -607,7 +665,7 @@ $('capAdd').onclick = () => {
   captions.sort((x, y) => x.a - y.a); renderCaps(); status('Legenda adicionada. Edite o texto na lista.');
 };
 $('capClear').onclick = () => { captions = []; renderCaps(); status('Legendas apagadas.'); };
-for (const id of ['capPos', 'capSize', 'capColor', 'capHl', 'capKaraoke', 'capUpper', 'capBox', 'fit', 'trans']) $(id).addEventListener('input', () => { dirty = true; });
+for (const id of ['capAnim', 'capPos', 'capSize', 'capColor', 'capHl', 'capKaraoke', 'capUpper', 'capBox', 'fit', 'trans']) $(id).addEventListener('input', () => { dirty = true; });
 $('transDur').oninput = () => { $('transDurV').textContent = br($('transDur').value); dirty = true; };
 $('fmt').onchange = sizeStage;
 
@@ -987,7 +1045,7 @@ $('export').onclick = async () => {
 $('cancel').onclick = () => { cancelled = true; };
 
 // ---------- projeto ----------
-const settingIds = ['fmt', 'fit', 'trans', 'transDur', 'capPos', 'capSize', 'capColor', 'capHl', 'capKaraoke', 'capUpper', 'capBox', 'volV', 'volM', 'fade', 'words', 'model'];
+const settingIds = ['fmt', 'fit', 'trans', 'transDur', 'capAnim', 'capPos', 'capSize', 'capColor', 'capHl', 'capKaraoke', 'capUpper', 'capBox', 'volV', 'volM', 'fade', 'words', 'model'];
 $('save').onclick = () => {
   const settings = {}; for (const id of settingIds) settings[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value;
   const data = { version: 3, source: $('file').files[0]?.name, clips, captions, texts, settings };
@@ -1004,7 +1062,7 @@ $('load').onchange = async e => {
       sel = clips.length ? 0 : -1;
     }
     if (Array.isArray(d.captions)) captions = d.captions.map(c => ({ a: +c.a, b: +c.b, text: String(c.text ?? '') })).filter(c => c.b > c.a);
-    if (Array.isArray(d.texts)) texts = d.texts.map(t => ({ text: String(t.text ?? ''), pos: t.pos || 'bot', size: Number(t.size) || 7, from: t.from ?? '', to: t.to ?? '', color: t.color || '#ffffff', box: !!t.box, boxColor: t.boxColor || '#8b5cf6' }));
+    if (Array.isArray(d.texts)) texts = d.texts.map(t => ({ text: String(t.text ?? ''), pos: t.pos || 'bot', size: Number(t.size) || 7, from: t.from ?? '', to: t.to ?? '', color: t.color || '#ffffff', hl: t.hl || '#facc15', anim: t.anim || 'none', box: !!t.box, boxColor: t.boxColor || '#8b5cf6' }));
     const s = d.settings || { fmt: d.format, fit: d.fit };
     for (const id of settingIds) if (s[id] !== undefined) { if ($(id).type === 'checkbox') $(id).checked = !!s[id]; else $(id).value = s[id]; }
     $('volVV').textContent = $('volV').value; $('volMV').textContent = $('volM').value; $('transDurV').textContent = br($('transDur').value);
