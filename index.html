@@ -65,7 +65,7 @@ kbd{background:#33294a;border-radius:5px;padding:1px 6px;font-size:12px}
 <main>
 <header>
   <div><small>UNIVERSO CRIATIVO STUDIO</small><h1>Criativo Studio AI</h1></div>
-  <small>Versão 0.3.1</small>
+  <small>Versão 0.3.2</small>
 </header>
 
 <div class="grid">
@@ -231,7 +231,7 @@ const FONT = 'system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
 
 let clips = [], sel = -1, url, murl, preview = false, exporting = false, cancelled = false, busy = false, dirty = true;
 let undoStack = [], texts = [], captions = [];
-let ac, gV, gM, mon, dest;
+let ac, gV, gM, mon, dest, vSrc;
 let stab = { raw: null, t: null, x: null, y: null };
 let pcomp;
 
@@ -500,7 +500,7 @@ function ensureAudio() {
   ac = new (window.AudioContext || window.webkitAudioContext)();
   dest = ac.createMediaStreamDestination();
   mon = ac.createGain(); mon.connect(ac.destination);
-  gV = ac.createGain(); ac.createMediaElementSource(v).connect(gV); gV.connect(mon); gV.connect(dest);
+  gV = ac.createGain(); vSrc = ac.createMediaElementSource(v); vSrc.connect(gV); gV.connect(mon); gV.connect(dest);
   gM = ac.createGain(); ac.createMediaElementSource(music).connect(gM); gM.connect(mon); gM.connect(dest);
   applyVol(0);
 }
@@ -614,20 +614,60 @@ $('fmt').onchange = sizeStage;
 // ---------- IA: remover silêncios ----------
 $('sDb').oninput = () => { $('sDbV').textContent = $('sDb').value; };
 $('sMin').oninput = () => { $('sMinV').textContent = br($('sMin').value); };
-async function decodeFile(rate) {
-  const ab = await $('file').files[0].arrayBuffer();
-  const C = window.AudioContext || window.webkitAudioContext;
-  let ctx;
-  try { ctx = rate ? new C({ sampleRate: rate }) : new C(); } catch { ctx = new C(); }
-  const buf = await ctx.decodeAudioData(ab); ctx.close();
-  let data = new Float32Array(buf.length);
-  for (let c = 0; c < buf.numberOfChannels; c++) { const ch = buf.getChannelData(c); for (let j = 0; j < ch.length; j++) data[j] += ch[j] / buf.numberOfChannels; }
-  if (rate && buf.sampleRate !== rate) {
-    const ratio = buf.sampleRate / rate, out = new Float32Array(Math.floor(data.length / ratio));
-    for (let j = 0; j < out.length; j++) out[j] = data[Math.floor(j * ratio)];
-    data = out;
+// Lê o áudio do vídeo em 16 kHz mono. Tenta decodificar o arquivo direto; se o navegador não conseguir
+// (ex.: vídeos .MOV do iPhone no Safari), grava o áudio enquanto o vídeo toca sem som.
+let audioCache = null, decodeBroken = false, unlockP = null;
+function toRate(data, from, to) {
+  if (from === to) return data;
+  const ratio = from / to, out = new Float32Array(Math.floor(data.length / ratio));
+  for (let j = 0; j < out.length; j++) {
+    const a = Math.floor(j * ratio), b = Math.min(data.length, Math.floor((j + 1) * ratio));
+    let s = 0; for (let k = a; k < b; k++) s += data[k]; out[j] = b > a ? s / (b - a) : data[a] || 0;
   }
-  return { data, sr: rate || buf.sampleRate };
+  return out;
+}
+async function decodeDirect(f) {
+  const ab = await f.arrayBuffer();
+  const C = window.AudioContext || window.webkitAudioContext, ctx = new C();
+  try {
+    const buf = await new Promise((res, rej) => { const p = ctx.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+    const mono = new Float32Array(buf.length);
+    for (let c = 0; c < buf.numberOfChannels; c++) { const ch = buf.getChannelData(c); for (let j = 0; j < ch.length; j++) mono[j] += ch[j] / buf.numberOfChannels; }
+    return toRate(mono, buf.sampleRate, 16000);
+  } finally { ctx.close?.(); }
+}
+async function captureAudio() {
+  ensureAudio(); await ac.resume(); if (unlockP) { await unlockP; unlockP = null; }
+  const sp = ac.createScriptProcessor(4096, 1, 1), parts = [];
+  sp.channelCountMode = 'explicit'; sp.channelInterpretation = 'speakers';
+  sp.onaudioprocess = e => { if (!v.paused && !v.seeking) parts.push(new Float32Array(e.inputBuffer.getChannelData(0))); e.outputBuffer.getChannelData(0).fill(0); };
+  vSrc.connect(sp); sp.connect(ac.destination);
+  const oldMon = mon.gain.value; mon.gain.value = 0;
+  let tick;
+  try {
+    v.muted = false; v.playbackRate = 1;
+    await new Promise(r => { v.addEventListener('seeked', r, { once: true }); v.currentTime = 0; });
+    try { await v.play(); } catch { throw new Error('o navegador bloqueou a leitura do áudio. Toque em Prévia uma vez e tente de novo'); }
+    tick = setInterval(() => status(`Lendo o áudio do vídeo… ${Math.round(v.currentTime / v.duration * 100)}% (leva o tempo do vídeo)`), 500);
+    await new Promise(r => { v.addEventListener('ended', r, { once: true }); });
+  } finally {
+    clearInterval(tick); v.pause(); mon.gain.value = oldMon;
+    try { vSrc.disconnect(sp); sp.disconnect(); } catch {}
+  }
+  let n = 0; for (const p of parts) n += p.length;
+  const all = new Float32Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+  if (!n) throw new Error('não consegui ouvir o áudio deste vídeo');
+  return toRate(all, ac.sampleRate, 16000);
+}
+async function decodeFile() {
+  const f = $('file').files[0];
+  if (!audioCache || audioCache.f !== f) {
+    let data = null;
+    if (!decodeBroken) { try { data = await decodeDirect(f); } catch { decodeBroken = true; } }
+    if (!data) data = await captureAudio();
+    audioCache = { f, data };
+  }
+  return { data: audioCache.data.slice(), sr: 16000 };
 }
 async function removeSilence() {
   status('Analisando o áudio…');
@@ -657,7 +697,13 @@ async function removeSilence() {
 $('silence').onclick = () => run(async () => { try { await removeSilence(); } catch { status('Não consegui ler o áudio deste vídeo neste navegador.'); } });
 
 async function run(fn) {
-  stopPreview(); busy = true; render();
+  stopPreview();
+  // ainda dentro do toque do usuário: libera o áudio e o vídeo para uso posterior (exigência do iPhone)
+  try {
+    ensureAudio(); ac.resume();
+    if (decodeBroken && v.paused) { const g = mon.gain.value; mon.gain.value = 0; unlockP = v.play().then(() => { v.pause(); mon.gain.value = g; }, () => { mon.gain.value = g; }); }
+  } catch {}
+  busy = true; render();
   try { await fn(); } finally { busy = false; render(); }
 }
 
@@ -976,7 +1022,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); $('del').click(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $('undo').click(); }
 });
-window.__studio = { applyTranscript, get clips() { return clips; }, get captions() { return captions; }, get stab() { return stab; } };
+window.__studio = { applyTranscript, forceCapture() { decodeBroken = true; audioCache = null; }, get clips() { return clips; }, get captions() { return captions; }, get stab() { return stab; } };
 sizeStage(); renderCaps(); render();
 }
 </script>
