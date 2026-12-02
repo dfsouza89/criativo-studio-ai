@@ -65,7 +65,7 @@ kbd{background:#33294a;border-radius:5px;padding:1px 6px;font-size:12px}
 <main>
 <header>
   <div><small>UNIVERSO CRIATIVO STUDIO</small><h1>Criativo Studio AI</h1></div>
-  <small>Versão 0.3</small>
+  <small>Versão 0.3.1</small>
 </header>
 
 <div class="grid">
@@ -114,11 +114,12 @@ kbd{background:#33294a;border-radius:5px;padding:1px 6px;font-size:12px}
       <h4>Legendas automáticas</h4>
       <p class="muted" style="margin:0">Transcreve a fala em português no seu aparelho. Na primeira vez o navegador baixa o modelo (alguns minutos, use Wi-Fi); depois ele fica guardado e a transcrição é rápida.</p>
       <div class="two">
-        <div><label for="model">Modelo</label><select id="model"><option value="onnx-community/whisper-base">Rápido (download ~200 MB na 1ª vez)</option><option value="onnx-community/whisper-small">Mais preciso (download ~500 MB na 1ª vez)</option></select></div>
+        <div><label for="model">Modelo</label><select id="model"><option value="onnx-community/whisper-base">Rápido (download ~80 a 100 MB)</option><option value="onnx-community/whisper-small">Mais preciso (download ~250 a 300 MB)</option></select></div>
         <div><label for="words">Palavras por legenda</label><select id="words"><option value="1">1, palavra a palavra</option><option value="3" selected>3, estilo CapCut</option><option value="5">5</option><option value="99">Frase inteira</option></select></div>
       </div>
       <button id="asr" disabled style="width:100%;margin-top:8px">Gerar legendas</button>
       <progress id="asrProg" value="0" max="1" hidden></progress>
+      <button id="asrStop" class="ghost" hidden style="width:100%;margin-top:8px">Cancelar legendas</button>
     </div>
     <div class="ai">
       <h4>Estabilizador de imagem</h4>
@@ -664,30 +665,81 @@ async function run(fn) {
 const WORKER_SRC = `
 import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
 env.allowLocalModels = false;
-let asr = null, cur = '';
+let asr = null, key = '';
 async function load(model, device) {
   const opts = { device, progress_callback: p => self.postMessage({ type: 'load', p }) };
-  if (device === 'webgpu') opts.dtype = { encoder_model: 'fp32', decoder_model_merged: 'q4' };
+  opts.dtype = device === 'webgpu' ? { encoder_model: 'fp32', decoder_model_merged: 'q4' } : 'q8';
   return pipeline('automatic-speech-recognition', model, opts);
 }
 self.onmessage = async e => {
-  const { audio, model, device } = e.data;
+  const { pieces, model, device } = e.data;
   try {
-    if (!asr || cur !== model) {
+    if (!asr || key !== model + device) {
       try { asr = await load(model, device); }
-      catch (err) { if (device !== 'webgpu') throw err; self.postMessage({ type: 'info', msg: 'GPU indisponível, usando o processador.' }); asr = await load(model, 'wasm'); }
-      cur = model;
+      catch (err) { if (device !== 'webgpu') throw err; self.postMessage({ type: 'info', msg: 'Placa de vídeo indisponível, usando o processador.' }); asr = await load(model, 'wasm'); }
+      key = model + device;
     }
-    self.postMessage({ type: 'run' });
-    const out = await asr(audio, { language: 'portuguese', task: 'transcribe', chunk_length_s: 30, stride_length_s: 5, return_timestamps: true });
-    self.postMessage({ type: 'done', chunks: out.chunks || [{ text: out.text, timestamp: [0, null] }] });
+    const chunks = [];
+    for (let i = 0; i < pieces.length; i++) {
+      self.postMessage({ type: 'run', i, n: pieces.length });
+      const { audio, off } = pieces[i];
+      const secs = audio.length / 16000;
+      const out = await asr(audio, { language: 'portuguese', task: 'transcribe', return_timestamps: true,
+        max_new_tokens: Math.min(440, Math.ceil(secs * 7) + 24), no_repeat_ngram_size: 5 });
+      for (const c of (out.chunks || [{ text: out.text, timestamp: [0, audio.length / 16000] }])) {
+        const [a, b] = c.timestamp || [0, null];
+        chunks.push({ text: c.text, timestamp: [(a || 0) + off, b == null ? null : b + off] });
+      }
+    }
+    self.postMessage({ type: 'done', chunks });
   } catch (err) { self.postMessage({ type: 'error', msg: String((err && err.message) || err) }); }
 };`;
-let worker;
+let worker, asrCancel = null, wake = null;
+const isMobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+async function keepAwake(on) {
+  try {
+    if (on && navigator.wakeLock && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
+    if (!on && wake) { await wake.release(); wake = null; }
+  } catch { wake = null; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (busy || exporting)) keepAwake(true); });
+// divide o áudio em partes de até 28 s, cortando no ponto mais silencioso perto do fim de cada parte
+function splitAudio(data, sr = 16000) {
+  const pieces = [], max = 28 * sr, look = 5 * sr, win = Math.round(0.05 * sr);
+  let start = 0;
+  while (start < data.length) {
+    let end = Math.min(data.length, start + max);
+    if (end < data.length) {
+      let best = Infinity, cut = end;
+      for (let w = end - look; w + win <= end; w += win) {
+        let e = 0; for (let j = w; j < w + win; j++) e += data[j] * data[j];
+        if (e < best) { best = e; cut = w + (win >> 1); }
+      }
+      end = cut;
+    }
+    pieces.push({ audio: data.slice(start, end), off: start / sr });
+    start = end;
+  }
+  return pieces;
+}
+// remove frases repetidas em sequência (o modelo às vezes entra em loop com música ou ruído)
+function dedupe(w) {
+  for (let len = 1; len <= 6; len++) {
+    const out = [];
+    for (let i = 0; i < w.length;) {
+      const ph = w.slice(i, i + len).join(' ').toLowerCase();
+      let k = i + len, reps = 1;
+      while (k + len <= w.length && w.slice(k, k + len).join(' ').toLowerCase() === ph) { k += len; reps++; }
+      if (reps > 2) { out.push(...w.slice(i, i + len)); i = k; } else { out.push(w[i]); i++; }
+    }
+    w = out;
+  }
+  return w;
+}
 function applyTranscript(chunks) {
   const maxW = Number($('words').value), out = [];
   chunks.forEach((ch, i) => {
-    const words = String(ch.text || '').trim().split(/\s+/).filter(Boolean); if (!words.length) return;
+    const words = dedupe(String(ch.text || '').trim().split(/\s+/).filter(Boolean)); if (!words.length) return;
     let [a, b] = ch.timestamp || [0, null];
     if (b == null) b = chunks[i + 1]?.timestamp?.[0] ?? a + Math.max(1.5, words.length * 0.35);
     if (b <= a) b = a + 0.5;
@@ -700,34 +752,57 @@ function applyTranscript(chunks) {
   return out.length;
 }
 async function genCaptions() {
-  if (!window.Worker) throw new Error('Navegador sem suporte.');
-  status('Preparando o áudio…'); $('asrProg').hidden = false; $('asrProg').removeAttribute('value');
+  if (!window.Worker) throw new Error('este navegador não tem suporte');
+  status('Preparando o áudio…'); $('asrProg').hidden = false; $('asrProg').removeAttribute('value'); $('asrStop').hidden = false;
+  keepAwake(true);
   const { data } = await decodeFile(16000);
+  const all = splitAudio(data), secs = data.length / 16000;
+  const voiced = a => { const win = 320, thr = Math.pow(10, Number($('sDb').value) / 20); let on = 0, n = 0;
+    for (let w = 0; w + win <= a.length; w += win) { let e = 0; for (let j = w; j < w + win; j++) e += a[j] * a[j]; n++; if (Math.sqrt(e / win) > thr) on++; }
+    return n && on / n > 0.08; };
+  const pieces = all.filter(p => voiced(p.audio));
+  if (!pieces.length) { status('Não encontrei fala neste vídeo.'); return 0; }
+  const device = !isMobile && navigator.gpu ? 'webgpu' : 'wasm';
   if (!worker) worker = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' })), { type: 'module' });
-  const files = {};
+  const files = {}, t0 = performance.now();
+  let phase = 'load', piece = 0, n = pieces.length, pieceT = t0, last = t0;
+  const clock = setInterval(() => {
+    const el = Math.round((performance.now() - pieceT) / 1000), quiet = (performance.now() - last) / 1000;
+    if (phase === 'run') {
+      const slow = el > (isMobile ? 150 : 60) ? ' Está demorando: mantenha a tela acesa e este app aberto.' : '';
+      status(`Transcrevendo ${n > 1 ? `parte ${piece + 1} de ${n} ` : ''}(${fmt(secs)} de áudio no total)… ${fmt(el)}.${slow}`);
+    } else if (phase === 'load' && quiet > 45) status('O download do modelo parou de avançar. Verifique a internet; você pode cancelar e tentar de novo.');
+  }, 1000);
   try {
     const chunks = await new Promise((res, rej) => {
+      asrCancel = () => rej(new Error('cancelado'));
       worker.onerror = e => rej(new Error(e.message || 'não consegui iniciar o reconhecimento de fala'));
       worker.onmessage = ({ data: m }) => {
-        if (m.type === 'load' && m.p.status === 'progress' && m.p.total) {
+        last = performance.now();
+        if (m.type === 'load' && m.p.status === 'progress' && m.p.total && m.p.file) {
           files[m.p.file] = [m.p.loaded, m.p.total];
           const l = Object.values(files).reduce((s, f) => s + f[0], 0), t = Object.values(files).reduce((s, f) => s + f[1], 0);
           $('asrProg').value = l / t; status(`Baixando o modelo de fala: ${(l / 1048576).toFixed(0)} de ${(t / 1048576).toFixed(0)} MB (só na primeira vez)…`);
         } else if (m.type === 'info') status(m.msg);
-        else if (m.type === 'run') { $('asrProg').removeAttribute('value'); status(`Transcrevendo ${fmt(data.length / 16000)} de áudio… pode levar alguns minutos.`); }
+        else if (m.type === 'run') { phase = 'run'; piece = m.i; n = m.n; pieceT = performance.now(); $('asrProg').value = m.i / m.n; }
         else if (m.type === 'done') res(m.chunks);
         else if (m.type === 'error') rej(new Error(m.msg));
       };
-      worker.postMessage({ audio: data, model: $('model').value, device: navigator.gpu ? 'webgpu' : 'wasm' }, [data.buffer]);
+      worker.postMessage({ pieces, model: $('model').value, device }, pieces.map(p => p.audio.buffer));
     });
-    const n = applyTranscript(chunks);
-    status(n ? `${n} legendas criadas. Confira o texto na seção Legendas.` : 'Não encontrei fala neste vídeo.');
-    return n;
-  } finally { $('asrProg').hidden = true; }
+    const k = applyTranscript(chunks);
+    status(k ? `${k} legendas criadas em ${fmt((performance.now() - t0) / 1000)}. Confira o texto na seção Legendas.` : 'Não encontrei fala neste vídeo.');
+    return k;
+  } finally { clearInterval(clock); asrCancel = null; $('asrProg').hidden = true; $('asrStop').hidden = true; keepAwake(false); }
 }
+$('asrStop').onclick = () => { worker?.terminate(); worker = null; asrCancel?.(); };
+const asrFail = (err, pre) => {
+  worker?.terminate(); worker = null;
+  if (err.message === 'cancelado') return status('Geração de legendas cancelada.');
+  status(pre + err.message + (navigator.onLine ? '' : ' (sem internet)') + '. Na primeira vez é preciso internet para baixar o modelo.');
+};
 $('asr').onclick = () => run(async () => {
-  try { await genCaptions(); }
-  catch (err) { worker?.terminate(); worker = null; status('Não consegui gerar as legendas: ' + err.message + '. Verifique a internet na primeira vez (download do modelo).'); }
+  try { await genCaptions(); } catch (err) { asrFail(err, 'Não consegui gerar as legendas: '); }
 });
 $('quick').onclick = () => run(async () => {
   try {
@@ -735,7 +810,7 @@ $('quick').onclick = () => run(async () => {
     const n = await genCaptions();
     if (!$('trans').value || $('trans').value === 'none') $('trans').value = 'dissolve';
     status(`Edição automática pronta: ${br((cut || 0).toFixed(1))} s de pausas removidos e ${n} legendas criadas. Confira na prévia.`);
-  } catch (err) { worker?.terminate(); worker = null; status('A edição automática parou: ' + err.message); }
+  } catch (err) { asrFail(err, 'A edição automática parou: '); }
 });
 
 // ---------- IA: estabilizador ----------
@@ -821,7 +896,7 @@ const seekTo = t => new Promise(r => { v.addEventListener('seeked', r, { once: t
 $('export').onclick = async () => {
   if (!mime) return status('Este navegador não consegue gravar vídeo.');
   stopPreview(); ensureAudio(); await ac.resume();
-  exporting = true; cancelled = false; render();
+  exporting = true; cancelled = false; render(); keepAwake(true);
   $('cancel').hidden = false; $('prog').hidden = false; $('prog').value = 0; $('dl').textContent = '';
   const [W, H] = outSize(), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d'), comp = makeComp(W, H), dTot = total();
@@ -852,7 +927,7 @@ $('export').onclick = async () => {
       acc += dur(c);
     }
   } catch (err) { cancelled = true; status('A exportação foi interrompida: ' + err.message); }
-  rec.stop(); await done;
+  rec.stop(); await done; keepAwake(false);
   v.playbackRate = 1; mon.gain.value = 1; exporting = false;
   $('cancel').hidden = true; $('prog').hidden = true; render();
   if (cancelled) { if (!$('status').textContent.startsWith('A export')) status('Exportação cancelada.'); return; }
