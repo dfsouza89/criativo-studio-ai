@@ -2,164 +2,315 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Criativo Studio AI</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#17183d">
+<title>Criativo Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
+/*
+  Ideia: a bancada de uma impressora 3D no espaço.
+  A prévia fica sobre a placa de impressão pontilhada; os trechos da linha do tempo são fios de filamento
+  com linhas de camada. Cores de filamento têm significado: magenta = ação, ciano = vídeo, limão = foto, laranja = IA.
+*/
+:root{
+  --espaco:#17183d; --placa:#21235a; --alta:#2c2f72; --borda:#3b3f8c;
+  --tinta:#f4f2ff; --nevoa:#aeacdc;
+  --magenta:#ff4f9a; --magenta2:#ff7ab4; --ciano:#3fd8e8; --limao:#b8f04a; --laranja:#ffa63d; --erro:#ff6b6b;
+  --r-s:10px; --r-m:16px; --r-l:24px;
+  --disp:'Baloo 2',ui-rounded,system-ui,sans-serif; --corpo:'Figtree',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  color-scheme:dark;
+}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:#101014;color:#fff;font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-main{max-width:1200px;margin:auto;padding:20px}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px}
-small,.muted{color:#b9aecb}.muted{font-size:13px}
-h1{font-size:26px;margin:2px 0}h3{margin:0 0 10px;font-size:17px}
-.grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:16px}
-@media(max-width:880px){.grid{grid-template-columns:minmax(0,1fr)}}
-section,details{background:#201d28;border-radius:18px;padding:16px;margin:0 0 16px}
-summary{font-weight:700;font-size:17px;cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;min-height:28px}
-summary::-webkit-details-marker{display:none}
-summary::after{content:"+";color:#b9aecb;font-size:22px;font-weight:400}
-details[open] summary::after{content:"–"}
-details[open] summary{margin-bottom:10px}
-button,.file{background:#8b5cf6;color:#fff;border:0;border-radius:10px;padding:10px 12px;font:inherit;cursor:pointer;min-height:44px}
-button.ghost{background:#33294a}button.danger{background:#7a2a4a}
-button:disabled{opacity:.4;cursor:default}
-button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.row{display:flex;gap:8px;flex-wrap:wrap}.row>button{flex:1}
-label{display:block;font-size:14px;color:#ddd3ee;margin:8px 0 4px}
-input[type=range]{width:100%;accent-color:#a78bfa}
-select,textarea,input[type=number]{width:100%;background:#15131b;color:#fff;border:1px solid #3a3350;border-radius:10px;padding:10px;font:16px system-ui}
-textarea{resize:vertical;min-height:48px}
-input[type=file]{max-width:100%;font-size:14px}
-input[type=color]{width:52px;height:40px;border:0;background:none;padding:0}
-.stagewrap{background:#08080b;border-radius:12px;display:grid;place-items:center;padding:8px;min-height:240px}
-#stage{max-width:100%;max-height:62vh;border-radius:6px;background:#000;cursor:pointer}
-#v{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
-.bar{display:flex;justify-content:space-between;align-items:center;margin:8px 0 2px;font-variant-numeric:tabular-nums}
-#track{display:flex;gap:3px;min-height:46px;margin-top:6px}
-#track button{background:#514080;min-width:34px;font-size:12px;padding:4px;white-space:nowrap;overflow:hidden;line-height:1.2}
-#track button.active{outline:2px solid #fff}
-#track button.fast{background:#a14d7a}#track button.slow{background:#2f6a8a}
-.speeds{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
-.speeds button{padding:6px 2px;font-size:14px;background:#33294a}
-.speeds button.on{background:#8b5cf6}
-.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
-.item{border:1px solid #3a3350;border-radius:12px;padding:10px;margin:10px 0}
-.item .head{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.item .head button{min-height:36px;padding:6px 10px;font-size:14px}
-.check{display:flex;gap:8px;align-items:center;margin:10px 0 0;font-size:14px}
-.check input{width:20px;height:20px;accent-color:#a78bfa;flex:none}
-progress{width:100%;height:14px;accent-color:#a78bfa;margin-top:10px}
-#dl a{color:#c4b5fd;font-weight:700}
-.tag{display:inline-block;background:#33294a;border-radius:999px;padding:2px 10px;font-size:13px}
-kbd{background:#33294a;border-radius:5px;padding:1px 6px;font-size:12px}
-#status{color:#e9d5ff;min-height:1.4em;margin:10px 0 0}
-#caps{max-height:420px;overflow-y:auto;margin-top:8px}
-.cap{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:center;margin:6px 0}
-.cap button{min-height:38px;padding:4px 8px;font-size:13px;font-variant-numeric:tabular-nums}
-.cap textarea{min-height:38px;padding:7px;font-size:15px}
-.ai{border-top:1px solid #3a3350;padding-top:12px;margin-top:12px}
-.ai:first-of-type{border:0;padding-top:0;margin-top:0}
-.ai h4{margin:0 0 4px;font-size:15px}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--espaco);color:var(--tinta);font:16px/1.5 var(--corpo);overflow-x:clip;
+  background-image:radial-gradient(1200px 600px at 85% -10%,#2a2470 0,transparent 60%),radial-gradient(900px 500px at -10% 110%,#1d2a66 0,transparent 60%);background-attachment:fixed}
+.app{max-width:1240px;margin:auto;padding:14px max(16px,env(safe-area-inset-left)) 110px}
+@media(min-width:980px){.app{padding-bottom:32px}}
+
+/* cabeçalho */
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:42px;height:42px;flex:none}
+.brand{line-height:1.05}
+.brand b{display:block;font:800 22px/1 var(--disp);letter-spacing:.2px}
+.brand span{font-size:13px;color:var(--nevoa)}
+.ver{margin-left:auto;font:600 12px var(--corpo);color:var(--nevoa);background:var(--placa);border:1px solid var(--borda);border-radius:999px;padding:4px 10px}
+
+/* grade */
+.layout{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:980px){.layout{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start}.left{position:sticky;top:14px}}
+
+/* palco: placa de impressão pontilhada */
+.studio{background:var(--placa);border:1px solid var(--borda);border-radius:var(--r-l);padding:12px}
+.plate{position:relative;border-radius:var(--r-m);display:grid;place-items:center;padding:14px;min-height:260px;
+  background:#121331;background-image:radial-gradient(circle,rgba(174,172,220,.18) 1.2px,transparent 1.6px);background-size:16px 16px}
+#stage{display:block;max-width:100%;max-height:56vh;border-radius:10px;background:#000;cursor:pointer;box-shadow:0 18px 40px -18px #000,0 0 0 1px rgba(255,255,255,.06)}
+@media(min-width:980px){#stage{max-height:60vh}}
+.empty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;text-align:center;padding:20px;cursor:pointer;border-radius:var(--r-m)}
+.empty[hidden]{display:none}
+.empty svg{width:64px;height:64px}
+.empty b{font:800 22px/1.15 var(--disp)}
+.empty span{color:var(--nevoa);font-size:14px;max-width:30ch}
+.empty .btn{pointer-events:none}
 #pool{position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
 #pool video{width:1px;height:1px}
-#track{overflow-x:auto;padding:3px}
-#track button{flex-shrink:0}
-#track button.img{background:#2c6b5a}
-#track button small{display:block;color:#e9d5ff;font-size:11px}
-.clipctl{border:1px solid #3a3350;border-radius:12px;padding:10px;margin-top:10px}
-.clipctl h4{margin:0 0 6px;font-size:14px}
+
+/* transporte */
+.time{display:flex;justify-content:space-between;align-items:center;margin:12px 2px 2px;font-variant-numeric:tabular-nums;font-weight:600}
+.time .tag{font:600 13px var(--corpo);color:var(--nevoa)}
+.controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px;align-items:center}
+.cbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:var(--alta);color:var(--tinta);border:0;border-radius:var(--r-m);min-height:58px;padding:6px 4px;font:600 13px var(--corpo);cursor:pointer}
+.cbtn svg{width:22px;height:22px}
+.cbtn.danger{color:#ffb0c8}
+#play{background:var(--magenta);color:#fff;font:800 15px var(--disp)}
+#play .i-pause{display:none}#play.playing .i-pause{display:block}#play.playing .i-play{display:none}
+.cbtn kbd{display:none}
+
+/* faixa de busca */
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:transparent;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:99px;background:var(--borda)}
+input[type=range]::-moz-range-track{height:6px;border-radius:99px;background:var(--borda)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--tinta);border:4px solid var(--magenta);margin-top:-7px}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--tinta);border:4px solid var(--magenta)}
+input[type=range]:disabled{opacity:.4}
+
+/* linha do tempo: fios de filamento */
+.tl-head{display:flex;align-items:baseline;justify-content:space-between;margin:14px 2px 6px}
+.tl-head h2{font:800 17px var(--disp);margin:0}
+.tl-head span{font-size:12px;color:var(--nevoa)}
+#track{display:flex;gap:4px;min-height:58px;overflow-x:auto;padding:4px 2px 8px;scrollbar-width:thin}
+#track:empty::before{content:"Os trechos aparecem aqui.";color:var(--nevoa);font-size:14px;align-self:center;padding-left:4px}
+#track button{flex-shrink:0;position:relative;border:0;border-radius:12px;padding:8px 8px 7px;text-align:left;cursor:pointer;color:#0f1030;
+  font:800 13px/1.1 var(--disp);white-space:nowrap;overflow:hidden;background:var(--ciano);
+  background-image:repeating-linear-gradient(0deg,rgba(255,255,255,.16) 0 2px,rgba(0,0,0,.05) 2px 4px)}
+#track button small{display:block;font:600 11px var(--corpo);opacity:.8;margin-top:2px}
+#track button.img{background-color:var(--limao)}
+#track button.fast{background-color:var(--magenta2)}
+#track button.slow{background-color:#8fb3ff}
+#track button.active{box-shadow:0 0 0 3px var(--espaco),0 0 0 5px var(--tinta);transform:translateY(-2px)}
+
+.clipctl{background:var(--alta);border-radius:var(--r-m);padding:12px;margin-top:6px}
+.clipctl[hidden]{display:none}
+.clipctl .btn.ghost{background:var(--placa)}
+.clipctl h3{font:700 15px var(--disp);margin:0 0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.speeds{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.speeds button{border:0;color:var(--tinta);cursor:pointer;padding:8px 0;font:700 14px var(--disp);background:var(--placa);border-radius:var(--r-s);min-height:40px}
+.speeds button.on{background:var(--magenta)}
+#status{min-height:1.5em;margin:10px 2px 0;font-weight:600;color:#ffd9ea}
+#status:empty{display:none}
+.hint{font-size:12.5px;color:var(--nevoa);margin:8px 2px 0}
+.hint kbd{background:var(--alta);border-radius:5px;padding:0 5px;font:600 11px var(--corpo)}
+@media(max-width:979px){.hint.keys{display:none}}
+
+/* abas */
+.tabs{display:flex;gap:4px;background:var(--placa);border:1px solid var(--borda);border-radius:var(--r-l);padding:6px;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:1 0 auto;display:flex;flex-direction:column;align-items:center;gap:2px;background:transparent;color:var(--nevoa);border:0;border-radius:var(--r-m);
+  padding:7px 10px;min-height:54px;min-width:64px;font:700 12.5px var(--disp);cursor:pointer}
+.tabs svg{width:22px;height:22px}
+.tabs button[aria-selected=true]{background:var(--alta);color:var(--tinta)}
+.tabs button[data-tab=ia][aria-selected=true]{color:var(--laranja)}
+@media(max-width:979px){
+  .tabs button{flex:1 1 0;min-width:0;padding:7px 2px;font-size:11.5px}
+  .tabs{position:fixed;left:8px;right:8px;bottom:max(8px,env(safe-area-inset-bottom));z-index:20;box-shadow:0 -10px 30px -10px rgba(0,0,0,.6)}
+}
+@media(min-width:980px){.tabs{margin-bottom:12px}}
+
+/* painéis */
+.panel{background:var(--placa);border:1px solid var(--borda);border-radius:var(--r-l);padding:18px}
+.panel[hidden]{display:none}
+.panel>h2{font:800 22px/1.1 var(--disp);margin:0 0 4px}
+.panel>p.lead{color:var(--nevoa);font-size:14px;margin:0 0 14px;max-width:60ch}
+.group{border-top:1px solid var(--borda);padding-top:16px;margin-top:16px}
+.group:first-of-type{border:0;padding-top:0;margin-top:0}
+.group h3{font:700 17px var(--disp);margin:0 0 2px;display:flex;align-items:center;gap:8px}
+.group h3 svg{width:20px;height:20px;color:var(--laranja)}
+.group p{color:var(--nevoa);font-size:13.5px;margin:0 0 8px}
+.panel[data-panel=ia] .btn:not(.ghost){background:var(--laranja);color:#2a1600}
+
+/* controles */
+label{display:block;font-size:14px;font-weight:500;color:#dcdaf7;margin:10px 0 5px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.btn,button.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--magenta);color:#fff;border:0;border-radius:var(--r-m);
+  padding:11px 16px;min-height:48px;font:800 16px var(--disp);cursor:pointer;text-decoration:none}
+.btn.ghost{background:var(--alta);color:var(--tinta)}
+.btn.wide{width:100%;margin-top:10px}
+.btn svg{width:20px;height:20px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>.btn{flex:1}
+button{font-family:inherit}
+button:disabled,.btn:disabled{opacity:.38;cursor:default}
+select,textarea,input[type=number]{width:100%;background:#16173d;color:var(--tinta);border:1px solid var(--borda);border-radius:var(--r-s);padding:11px 12px;font:16px var(--corpo)}
+select{appearance:none;-webkit-appearance:none;padding-right:36px;background-image:linear-gradient(45deg,transparent 50%,var(--nevoa) 50%),linear-gradient(135deg,var(--nevoa) 50%,transparent 50%);background-position:calc(100% - 18px) 52%,calc(100% - 12px) 52%;background-size:6px 6px;background-repeat:no-repeat}
+textarea{resize:vertical;min-height:48px;line-height:1.35}
+input[type=color]{width:46px;height:40px;border:2px solid var(--borda);border-radius:var(--r-s);background:none;padding:2px;cursor:pointer}
+input[type=file]{display:none}
+.check{display:flex;gap:10px;align-items:center;margin:12px 0 0;font-size:15px;font-weight:500;color:var(--tinta)}
+.check input{width:22px;height:22px;accent-color:var(--magenta);flex:none;margin:0}
+.swatches{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:10px}
+.swatches label{display:flex;align-items:center;gap:8px;margin:0}
+progress{width:100%;height:10px;border-radius:99px;overflow:hidden;accent-color:var(--magenta);margin-top:12px;appearance:none;-webkit-appearance:none;background:var(--alta);border:0}
+progress::-webkit-progress-bar{background:var(--alta)}progress::-webkit-progress-value{background:var(--magenta)}progress::-moz-progress-bar{background:var(--magenta)}
+.panel[data-panel=ia] progress::-webkit-progress-value{background:var(--laranja)}
+:focus-visible{outline:3px solid var(--ciano);outline-offset:2px}
+#dl a{color:var(--limao);font-weight:700}
+.muted{color:var(--nevoa);font-size:13.5px}
+
+/* itens de texto e legendas */
+.item{background:var(--alta);border-radius:var(--r-m);padding:12px;margin:12px 0}
+.item .head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.item .head b{font:700 16px var(--disp)}
+.item .head button{background:var(--placa);color:var(--tinta);border:0;border-radius:var(--r-s);min-height:36px;padding:6px 12px;font:600 14px var(--corpo);cursor:pointer}
+.item .row{align-items:center;margin-top:10px;gap:12px}
+.item .row label{margin:0}
+.item .check{margin:0}
+#caps{max-height:440px;overflow-y:auto;margin-top:12px;padding-right:2px}
+#caps p{color:var(--nevoa);font-size:14px}
+.cap{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:center;margin:6px 0}
+.cap button{background:var(--alta);color:var(--tinta);border:0;border-radius:var(--r-s);min-height:42px;padding:4px 9px;font:600 13px var(--corpo);font-variant-numeric:tabular-nums;cursor:pointer}
+.cap button[data-act=go]{color:var(--ciano)}
+.cap textarea{min-height:42px;padding:9px;font-size:15px}
+.tip{background:rgba(255,79,154,.1);border-radius:var(--r-s);padding:10px 12px;font-size:13.5px;color:#ffd9ea;margin-top:12px}
+.tip b{color:#fff}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}#track button.active{transform:none}}
 </style>
 </head>
 <body>
-<main>
-<header>
-  <div><small>UNIVERSO CRIATIVO STUDIO</small><h1>Criativo Studio AI</h1></div>
-  <small>Versão 0.5.1</small>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-film" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></symbol>
+  <symbol id="i-frame" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
+  <symbol id="i-cc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M10 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></symbol>
+  <symbol id="i-cut" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
+
+<div class="app">
+<header class="top">
+  <svg class="logo" viewBox="0 0 48 48" aria-hidden="true">
+    <circle cx="24" cy="24" r="13" fill="#ff4f9a"/>
+    <path d="M11 22h26M11.6 27h24.8M14 17h20M14.5 31.5h19" stroke="#17183d" stroke-opacity=".28" stroke-width="2.2"/>
+    <ellipse cx="24" cy="24" rx="22" ry="7" fill="none" stroke="#3fd8e8" stroke-width="3" transform="rotate(-18 24 24)"/>
+    <circle cx="40" cy="12" r="2.6" fill="#b8f04a"/>
+  </svg>
+  <div class="brand"><b>Criativo Studio</b><span>Universo Criativo Studio</span></div>
+  <span class="ver">Versão 0.6</span>
 </header>
 
-<div class="grid">
-<div>
-  <section>
-    <label for="file" style="margin-top:0">Adicionar vídeos e fotos</label>
-    <input id="file" type="file" accept="video/*,image/*" multiple>
-    <p class="muted" style="margin:6px 0 0">Pode escolher vários arquivos de uma vez. Eles entram no fim da linha do tempo, na ordem escolhida; depois dá para reorganizar.</p>
-    <button id="newProj" class="ghost" style="margin-top:8px">Novo projeto</button>
-  </section>
-
-  <section>
-    <div class="stagewrap"><canvas id="stage" width="405" height="720" title="Clique para reproduzir ou pausar"></canvas></div>
-    <div id="pool" aria-hidden="true"></div>
-    <div class="bar"><span id="clock">0:00 / 0:00</span><span class="tag" id="outlen">Final: 0:00</span></div>
-    <input id="seek" type="range" min="0" max="1" step="0.01" value="0" disabled aria-label="Posição no vídeo final">
-    <div class="row" style="margin-top:6px">
-      <button id="play" disabled>▶ Prévia</button>
-      <button id="split" disabled class="ghost">Dividir <kbd>S</kbd></button>
-      <button id="del" disabled class="danger">Excluir trecho</button>
-      <button id="undo" disabled class="ghost">Desfazer</button>
+<div class="layout">
+<div class="left">
+  <section class="studio" aria-label="Editor">
+    <div class="plate">
+      <canvas id="stage" width="405" height="720" title="Toque para reproduzir ou pausar"></canvas>
+      <label class="empty" id="empty" for="file">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="14" width="52" height="38" rx="10" fill="#2c2f72"/><path d="M6 24h52" stroke="#3b3f8c" stroke-width="2"/><circle cx="32" cy="35" r="10" fill="#ff4f9a"/><path d="M32 30v10M27 35h10" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>
+        <b>Comece pelos vídeos e fotos</b>
+        <span>Escolha vários de uma vez. Eles entram na linha do tempo na ordem escolhida.</span>
+        <span class="btn"><svg><use href="#i-plus"/></svg>Adicionar vídeos e fotos</span>
+      </label>
     </div>
-    <h3 style="margin-top:14px">Linha do tempo</h3>
+    <div id="pool" aria-hidden="true"></div>
+    <div class="time"><span id="clock">0:00 / 0:00</span><span class="tag" id="outlen">Final: 0:00</span></div>
+    <input id="seek" type="range" min="0" max="1" step="0.01" value="0" disabled aria-label="Posição no vídeo final">
+    <div class="controls">
+      <button id="play" class="cbtn" disabled aria-label="Reproduzir a prévia"><svg class="i-play"><use href="#i-play"/></svg><svg class="i-pause"><use href="#i-pause"/></svg><span class="lbl">Prévia</span></button>
+      <button id="split" class="cbtn" disabled><svg><use href="#i-cut"/></svg>Dividir<kbd>S</kbd></button>
+      <button id="del" class="cbtn danger" disabled><svg><use href="#i-trash"/></svg>Excluir</button>
+      <button id="undo" class="cbtn" disabled><svg><use href="#i-undo"/></svg>Desfazer</button>
+    </div>
+    <div class="tl-head"><h2>Linha do tempo</h2><span>Toque num trecho para editar</span></div>
     <div id="track"></div>
     <div class="clipctl" id="clipCtl" hidden>
-      <h4 id="clipName">Trecho selecionado</h4>
-      <div class="row"><button id="mvL" class="ghost">◀ Mover</button><button id="mvR" class="ghost">Mover ▶</button><button id="dup" class="ghost">Duplicar</button></div>
+      <h3 id="clipName">Trecho selecionado</h3>
+      <div class="row"><button id="mvL" class="btn ghost">◀ Mover</button><button id="mvR" class="btn ghost">Mover ▶</button><button id="dup" class="btn ghost">Duplicar</button></div>
       <div id="vidCtl">
-        <label>Velocidade (acelerar ou câmera lenta)</label>
+        <label>Velocidade: câmera lenta ou acelerado</label>
         <div class="speeds" id="speeds"></div>
       </div>
       <div id="imgCtl" hidden>
         <div class="two">
           <div><label for="imgDur">Duração da foto (s)</label><input id="imgDur" type="number" min="0.5" max="60" step="0.5"></div>
-          <div><label>&nbsp;</label><label class="check" style="margin:0;min-height:44px"><input id="imgKb" type="checkbox"> Zoom lento</label></div>
+          <div><label>&nbsp;</label><label class="check" style="margin:0;min-height:46px"><input id="imgKb" type="checkbox"> Zoom lento</label></div>
         </div>
       </div>
     </div>
     <p id="status" role="status"></p>
-    <p class="muted">Clique num trecho para selecioná-lo. A prévia mostra o resultado final; os arquivos originais não são alterados. Atalhos: <kbd>Espaço</kbd> reproduzir, <kbd>S</kbd> dividir, <kbd>Del</kbd> excluir, <kbd>Ctrl+Z</kbd> desfazer.</p>
+    <p class="hint keys">Atalhos: <kbd>Espaço</kbd> reproduzir, <kbd>S</kbd> dividir, <kbd>Del</kbd> excluir, <kbd>Ctrl+Z</kbd> desfazer.</p>
+  </section>
+</div>
+
+<div class="right">
+  <nav class="tabs" role="tablist" aria-label="Ferramentas">
+    <button role="tab" data-tab="midia" aria-selected="true"><svg><use href="#i-film"/></svg>Mídia</button>
+    <button role="tab" data-tab="ia" aria-selected="false"><svg><use href="#i-spark"/></svg>IA</button>
+    <button role="tab" data-tab="formato" aria-selected="false"><svg><use href="#i-frame"/></svg>Formato</button>
+    <button role="tab" data-tab="textos" aria-selected="false"><svg><use href="#i-text"/></svg>Textos</button>
+    <button role="tab" data-tab="legendas" aria-selected="false"><svg><use href="#i-cc"/></svg>Legendas</button>
+    <button role="tab" data-tab="audio" aria-selected="false"><svg><use href="#i-note"/></svg>Áudio</button>
+    <button role="tab" data-tab="exportar" aria-selected="false"><svg><use href="#i-down"/></svg>Exportar</button>
+  </nav>
+
+  <section class="panel" data-panel="midia" role="tabpanel">
+    <h2>Mídia</h2>
+    <p class="lead">Adicione vídeos e fotos a qualquer momento. Eles entram no fim da linha do tempo; depois é só reorganizar.</p>
+    <label class="btn wide" for="file" style="margin:0"><svg><use href="#i-plus"/></svg>Adicionar vídeos e fotos</label>
+    <input id="file" type="file" accept="video/*,image/*" multiple>
+    <button id="newProj" class="btn ghost wide">Novo projeto</button>
+    <p class="tip"><b>Dica:</b> toque num trecho da linha do tempo para mudar a ordem, duplicar, acelerar, fazer câmera lenta ou definir quanto tempo cada foto aparece.</p>
   </section>
 
-  <section>
-    <h3>Assistente IA</h3>
-    <div class="ai">
-      <h4>Edição rápida</h4>
-      <p class="muted" style="margin:0 0 8px">Remove as pausas e gera as legendas de uma vez.</p>
-      <button id="quick" disabled style="width:100%">✨ Editar automaticamente</button>
+  <section class="panel" data-panel="ia" role="tabpanel" hidden>
+    <h2>Assistente IA</h2>
+    <p class="lead">Tudo roda no seu aparelho, sem custo. Os arquivos não saem do celular ou do computador.</p>
+    <div class="group">
+      <h3><svg><use href="#i-spark"/></svg>Edição rápida</h3>
+      <p>Remove as pausas e gera as legendas de uma vez.</p>
+      <button id="quick" class="btn wide" disabled>Editar automaticamente</button>
     </div>
-    <div class="ai">
-      <h4>Remover silêncios</h4>
-      <p class="muted" style="margin:0">Corta as pausas e emenda as falas.</p>
+    <div class="group">
+      <h3>Remover silêncios</h3>
+      <p>Corta as pausas e emenda as falas.</p>
       <div class="two">
         <div><label for="sDb">Silêncio abaixo de <b id="sDbV">-40</b> dB</label><input id="sDb" type="range" min="-60" max="-20" value="-40"></div>
         <div><label for="sMin">Pausas maiores que <b id="sMinV">0,6</b> s</label><input id="sMin" type="range" min="0.3" max="2" step="0.1" value="0.6"></div>
       </div>
-      <button id="silence" disabled style="width:100%;margin-top:8px">Remover silêncios</button>
+      <button id="silence" class="btn wide" disabled>Remover silêncios</button>
     </div>
-    <div class="ai">
-      <h4>Legendas automáticas</h4>
-      <p class="muted" style="margin:0">Transcreve a fala em português no seu aparelho. Na primeira vez o navegador baixa o modelo (alguns minutos, use Wi-Fi); depois ele fica guardado e a transcrição é rápida.</p>
+    <div class="group">
+      <h3>Legendas automáticas</h3>
+      <p>Transcreve a fala em português. Na primeira vez o modelo é baixado (use Wi-Fi); depois fica guardado.</p>
       <div class="two">
-        <div><label for="model">Modelo</label><select id="model"><option value="onnx-community/whisper-base">Rápido (download ~80 a 100 MB)</option><option value="onnx-community/whisper-small">Mais preciso (download ~250 a 300 MB)</option></select></div>
+        <div><label for="model">Modelo</label><select id="model"><option value="onnx-community/whisper-base">Rápido (~80 a 100 MB)</option><option value="onnx-community/whisper-small">Mais preciso (~250 a 300 MB)</option></select></div>
         <div><label for="words">Palavras por legenda</label><select id="words"><option value="1">1, palavra a palavra</option><option value="3" selected>3, estilo CapCut</option><option value="5">5</option><option value="99">Frase inteira</option></select></div>
       </div>
-      <button id="asr" disabled style="width:100%;margin-top:8px">Gerar legendas</button>
+      <button id="asr" class="btn wide" disabled>Gerar legendas</button>
       <progress id="asrProg" value="0" max="1" hidden></progress>
-      <button id="asrStop" class="ghost" hidden style="width:100%;margin-top:8px">Cancelar legendas</button>
+      <button id="asrStop" class="btn ghost wide" hidden>Cancelar legendas</button>
     </div>
-    <div class="ai">
-      <h4>Estabilizador de imagem</h4>
-      <p class="muted" style="margin:0">Analisa o vídeo e compensa a tremida da mão, com um leve zoom. Corrige deslocamento, não rotação.</p>
+    <div class="group">
+      <h3>Estabilizador de imagem</h3>
+      <p>Compensa a tremida da mão com um leve zoom. Corrige deslocamento, não rotação.</p>
       <div class="two">
         <div><label for="stabStr">Intensidade</label><select id="stabStr"><option value="0.5,1.06">Suave</option><option value="1,1.1" selected>Média</option><option value="2,1.16">Forte</option></select></div>
-        <div><label>&nbsp;</label><label class="check" style="margin:0;min-height:44px"><input id="stabOn" type="checkbox" disabled> Estabilização ligada</label></div>
+        <div><label>&nbsp;</label><label class="check" style="margin:0;min-height:46px"><input id="stabOn" type="checkbox" disabled> Ligada</label></div>
       </div>
-      <button id="stab" disabled style="width:100%;margin-top:8px">Analisar e estabilizar</button>
+      <button id="stab" class="btn wide" disabled>Analisar e estabilizar</button>
       <progress id="stabProg" value="0" max="1" hidden></progress>
-      <button id="stabStop" class="ghost" hidden style="width:100%;margin-top:8px">Cancelar análise</button>
+      <button id="stabStop" class="btn ghost wide" hidden>Cancelar análise</button>
     </div>
   </section>
-</div>
 
-<div>
-  <details open>
-    <summary>Formato</summary>
+  <section class="panel" data-panel="formato" role="tabpanel" hidden>
+    <h2>Formato</h2>
+    <p class="lead">Onde o vídeo vai ser postado e como ele se encaixa na tela.</p>
     <div class="two">
       <div><label for="fmt">Proporção</label>
         <select id="fmt">
@@ -176,84 +327,90 @@ kbd{background:#33294a;border-radius:5px;padding:1px 6px;font-size:12px}
           <option value="black">Inteiro, fundo preto</option>
         </select></div>
     </div>
-  </details>
+    <div class="group" style="margin-top:18px">
+      <h3>Transições</h3>
+      <div class="two">
+        <div><label for="trans">Entre os trechos</label>
+          <select id="trans">
+            <option value="none">Nenhuma (corte seco)</option>
+            <option value="dissolve" selected>Dissolver</option>
+            <option value="fade">Escurecer</option>
+            <option value="flash">Flash branco</option>
+            <option value="zoom">Zoom</option>
+            <option value="slide">Deslizar</option>
+          </select></div>
+        <div><label for="transDur">Duração: <b id="transDurV">0,4</b> s</label><input id="transDur" type="range" min="0.2" max="1" step="0.1" value="0.4"></div>
+      </div>
+    </div>
+  </section>
 
-  <details open>
-    <summary>Transições</summary>
+  <section class="panel" data-panel="textos" role="tabpanel" hidden>
+    <h2>Textos</h2>
+    <p class="lead">Nome do produto, preço, chamada para ação. O tempo é em segundos do vídeo final; em branco, vale para o vídeo todo.</p>
+    <p class="tip" style="margin-top:0"><b>Destaque:</b> escreva a palavra entre asteriscos, como *R$ 29,90*, e ela fica maior e na cor de destaque.</p>
+    <div id="texts"></div>
+    <button id="addText" class="btn wide"><svg><use href="#i-plus"/></svg>Adicionar texto</button>
+  </section>
+
+  <section class="panel" data-panel="legendas" role="tabpanel" hidden>
+    <h2>Legendas</h2>
+    <p class="lead">Gere automaticamente na aba IA ou adicione à mão. Toque no horário para ir até a legenda.</p>
     <div class="two">
-      <div><label for="trans">Entre os trechos</label>
-        <select id="trans">
-          <option value="none">Nenhuma (corte seco)</option>
-          <option value="dissolve" selected>Dissolver</option>
-          <option value="fade">Escurecer</option>
-          <option value="flash">Flash branco</option>
-          <option value="zoom">Zoom</option>
-          <option value="slide">Deslizar</option>
+      <div><label for="capAnim">Animação</label>
+        <select id="capAnim">
+          <option value="grow" selected>Palavra falada cresce</option>
+          <option value="reveal">Surgem conforme a fala</option>
+          <option value="pop">Pop</option>
+          <option value="fall">Caem de cima</option>
+          <option value="rise">Sobem</option>
+          <option value="fade">Aparecer suave</option>
+          <option value="none">Sem animação</option>
         </select></div>
-      <div><label for="transDur">Duração: <b id="transDurV">0,4</b> s</label><input id="transDur" type="range" min="0.2" max="1" step="0.1" value="0.4"></div>
-    </div>
-  </details>
-
-  <details open>
-    <summary>Legendas</summary>
-    <div class="two">
       <div><label for="capPos">Posição</label><select id="capPos"><option value="low">Inferior</option><option value="mid">Centro</option><option value="high">Superior</option></select></div>
-      <div><label for="capSize">Tamanho</label><input id="capSize" type="range" min="4" max="12" step="0.5" value="7"></div>
     </div>
-    <div class="row" style="align-items:center;margin-top:8px">
-      <label style="margin:0">Texto</label><input type="color" id="capColor" value="#ffffff">
-      <label style="margin:0">Destaque</label><input type="color" id="capHl" value="#facc15">
+    <label for="capSize">Tamanho</label><input id="capSize" type="range" min="4" max="12" step="0.5" value="7">
+    <div class="swatches">
+      <label><input type="color" id="capColor" value="#ffffff"> Texto</label>
+      <label><input type="color" id="capHl" value="#facc15"> Destaque</label>
     </div>
-    <label class="check"><input id="capKaraoke" type="checkbox" checked> Destacar a palavra falada</label>
+    <label class="check"><input id="capKaraoke" type="checkbox" checked> Pintar a palavra falada</label>
     <label class="check"><input id="capUpper" type="checkbox" checked> Letras maiúsculas</label>
     <label class="check"><input id="capBox" type="checkbox"> Faixa escura atrás</label>
-    <label for="capAnim">Animação</label>
-    <select id="capAnim">
-      <option value="grow" selected>Palavra falada cresce</option>
-      <option value="reveal">Palavras surgem conforme a fala</option>
-      <option value="pop">Pop (a legenda surge crescendo)</option>
-      <option value="fall">Palavras caem de cima</option>
-      <option value="rise">Palavras sobem</option>
-      <option value="fade">Aparecer suave</option>
-      <option value="none">Sem animação</option>
-    </select>
-    <p class="muted" style="margin:6px 0 0">Para destacar uma palavra (maior e na cor de destaque), escreva entre asteriscos: <b>*incrível*</b>.</p>
+    <p class="tip"><b>Destaque:</b> escreva a palavra entre asteriscos, como *incrível*.</p>
     <div id="caps"></div>
-    <div class="row" style="margin-top:8px"><button id="capAdd" class="ghost" disabled>+ Legenda no cursor</button><button id="capClear" class="ghost" disabled>Apagar todas</button></div>
-  </details>
+    <div class="row" style="margin-top:10px"><button id="capAdd" class="btn ghost" disabled><svg><use href="#i-plus"/></svg>Legenda no cursor</button><button id="capClear" class="btn ghost" disabled>Apagar todas</button></div>
+  </section>
 
-  <details open>
-    <summary>Textos</summary>
-    <p class="muted" style="margin:0">Nome do produto, preço, chamada para ação. Tempo em segundos do vídeo final; em branco vale para o vídeo todo. Palavra entre asteriscos, como <b>*R$ 29,90*</b>, fica maior e na cor de destaque.</p>
-    <div id="texts"></div>
-    <button id="addText" class="ghost" style="width:100%">+ Adicionar texto</button>
-  </details>
-
-  <details>
-    <summary>Áudio</summary>
-    <label for="volV" style="margin-top:0">Som original: <b id="volVV">100</b>%</label>
+  <section class="panel" data-panel="audio" role="tabpanel" hidden>
+    <h2>Áudio</h2>
+    <p class="lead">Volume do som original e música de fundo.</p>
+    <label for="volV">Som original: <b id="volVV">100</b>%</label>
     <input id="volV" type="range" min="0" max="150" value="100">
-    <label for="music">Música de fundo</label>
+    <label class="btn ghost wide" for="music"><svg><use href="#i-note"/></svg>Escolher música de fundo</label>
     <input id="music" type="file" accept="audio/*">
     <label for="volM">Volume da música: <b id="volMV">40</b>%</label>
     <input id="volM" type="range" min="0" max="150" value="40">
     <label class="check"><input id="fade" type="checkbox" checked> Diminuir a música nos 2 segundos finais</label>
-  </details>
+  </section>
 
-  <section>
-    <h3>Exportar</h3>
-    <label for="q" style="margin-top:0">Qualidade</label>
+  <section class="panel" data-panel="exportar" role="tabpanel" hidden>
+    <h2>Exportar</h2>
+    <p class="lead">O vídeo é gravado enquanto toca: 30 s de vídeo final levam cerca de 30 s. Deixe esta tela aberta até terminar.</p>
+    <label for="q">Qualidade</label>
     <select id="q"><option value="1080">1080p (recomendado)</option><option value="720">720p (menor e mais rápido no celular)</option></select>
-    <div class="row" style="margin-top:10px"><button id="export" disabled>Exportar vídeo</button><button id="cancel" class="ghost" hidden>Cancelar</button></div>
+    <div class="row" style="margin-top:12px"><button id="export" class="btn" disabled><svg><use href="#i-down"/></svg>Exportar vídeo</button><button id="cancel" class="btn ghost" hidden>Cancelar</button></div>
     <progress id="prog" value="0" max="1" hidden></progress>
     <p id="dl" class="muted"></p>
     <p class="muted" id="codec"></p>
-    <p class="muted">A exportação acontece enquanto o vídeo toca: 30 s de vídeo final levam cerca de 30 s. Mantenha esta aba aberta e na tela até terminar.</p>
-    <div class="row"><button id="save" disabled class="ghost">Salvar projeto</button><label class="file" style="margin:0;flex:1;display:flex;align-items:center;justify-content:center">Abrir projeto<input id="load" type="file" accept="application/json,.json" hidden></label></div>
+    <div class="group">
+      <h3>Projeto</h3>
+      <p>Salve um arquivo com os cortes, textos e legendas para continuar depois.</p>
+      <div class="row"><button id="save" class="btn ghost" disabled>Salvar projeto</button><label class="btn ghost" for="load" style="margin:0">Abrir projeto</label><input id="load" type="file" accept="application/json,.json"></div>
+    </div>
   </section>
 </div>
 </div>
-</main>
+</div>
 
 <script>
 {
@@ -304,6 +461,24 @@ function outOfMedia(m, t) {
   return null;
 }
 const isSeeking = () => { const c = clips[ci]; return c && mOf(c).kind === 'video' && mOf(c).el.seeking; };
+
+function setPlay(on) {
+  const b = $('play'); b.classList.toggle('playing', on);
+  b.querySelector('.lbl').textContent = on ? 'Pausar' : 'Prévia';
+  b.setAttribute('aria-label', on ? 'Pausar a prévia' : 'Reproduzir a prévia');
+}
+// ---------- abas ----------
+function showTab(name) {
+  document.querySelectorAll('.tabs [role=tab]').forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
+  document.querySelectorAll('.panel').forEach(p => { p.hidden = p.dataset.panel !== name; });
+  try { localStorage.setItem('cs-tab', name); } catch {}
+}
+document.querySelector('.tabs').addEventListener('click', e => {
+  const t = e.target.closest('[role=tab]'); if (!t) return;
+  showTab(t.dataset.tab);
+  if (window.innerWidth < 980) document.querySelector('.right').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+try { const t = localStorage.getItem('cs-tab'); if (t && document.querySelector(`.panel[data-panel="${t}"]`)) showTab(t); } catch {}
 
 // ---------- importar ----------
 function waitEv(el, ok, bad) {
@@ -599,14 +774,14 @@ async function startPreview() {
   ensureAudio(); await ac.resume();
   let o = outNow(); if (o >= total() - 0.05) o = 0;
   const { i, t } = locate(o);
-  preview = true; pcomp.hasPrev = false; $('play').textContent = '❚❚ Pausar';
+  preview = true; pcomp.hasPrev = false; setPlay(true);
   enterClip(i, t, true);
   applyVol(o); syncMusic(o);
 }
 function stopPreview() {
   preview = false; music.pause();
   for (const m of media) if (m.kind === 'video') m.el.pause();
-  $('play').textContent = '▶ Prévia'; dirty = true;
+  setPlay(false); dirty = true;
 }
 $('play').onclick = () => preview ? stopPreview() : startPreview();
 stage.onclick = () => { if (clips.length && !exporting && !busy) $('play').click(); };
@@ -635,6 +810,7 @@ function render() {
   $('undo').disabled = !undoStack.length || exporting || busy;
   $('capClear').disabled = !captions.length || exporting || busy;
   $('file').disabled = $('newProj').disabled = exporting || busy;
+  $('empty').hidden = has;
   $('outlen').textContent = 'Final: ' + fmt(total());
   $('seek').max = Math.max(0.01, total()); $('seek').disabled = !has || exporting;
   const c = clips[sel];
@@ -1224,7 +1400,7 @@ $('export').onclick = async () => {
   const name = `criativo-${$('fmt').value.replace(':', 'x')}-${new Date().toISOString().slice(0, 10)}.${ext}`;
   const a = document.createElement('a'); a.href = u; a.download = name; a.textContent = 'Baixar ' + name;
   $('dl').replaceChildren(a, document.createTextNode(` (${br((blob.size / 1048576).toFixed(1))} MB)`));
-  a.click(); status('Vídeo pronto. Se o download não começou, use o link no quadro Exportar.');
+  a.click(); status('Vídeo pronto. Se o download não começou, use o link na aba Exportar.');
 };
 $('cancel').onclick = () => { cancelled = true; };
 
