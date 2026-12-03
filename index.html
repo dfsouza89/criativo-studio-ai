@@ -73,7 +73,7 @@ kbd{background:#33294a;border-radius:5px;padding:1px 6px;font-size:12px}
 <main>
 <header>
   <div><small>UNIVERSO CRIATIVO STUDIO</small><h1>Criativo Studio AI</h1></div>
-  <small>Versão 0.5</small>
+  <small>Versão 0.5.1</small>
 </header>
 
 <div class="grid">
@@ -152,6 +152,7 @@ kbd{background:#33294a;border-radius:5px;padding:1px 6px;font-size:12px}
       </div>
       <button id="stab" disabled style="width:100%;margin-top:8px">Analisar e estabilizar</button>
       <progress id="stabProg" value="0" max="1" hidden></progress>
+      <button id="stabStop" class="ghost" hidden style="width:100%;margin-top:8px">Cancelar análise</button>
     </div>
   </section>
 </div>
@@ -1091,14 +1092,15 @@ function smoothStab() {
   dirty = true;
 }
 async function analyzeOne(m, k, nV) {
-  const el = m.el, sw = 192, sh = Math.max(16, Math.round(192 * m.h / m.w));
+  // imagem reduzida com o lado maior em 160 px (vídeos em pé não pesam mais que os deitados)
+  const el = m.el, L = 160, sw = m.w >= m.h ? L : Math.max(32, Math.round(L * m.w / m.h)), sh = m.w >= m.h ? Math.max(32, Math.round(L * m.h / m.w)) : L;
   const cv = document.createElement('canvas'); cv.width = sw; cv.height = sh;
   const c2 = cv.getContext('2d', { willReadFrequently: true });
   const mine = clips.filter(c => media[c.m] === m), a0 = Math.min(...mine.map(c => c.a)), b0 = Math.max(...mine.map(c => c.b));
-  const R = 8, T = [], X = [], Y = [];
+  const R = 7, T = [], X = [], Y = [];
   let prev = null, cx = 0, cy = 0;
   el.muted = true; el.playbackRate = 1;
-  await new Promise(r => { el.addEventListener('seeked', r, { once: true }); el.currentTime = a0; });
+  await new Promise(r => { el.addEventListener('seeked', r, { once: true }); setTimeout(r, 3000); el.currentTime = a0; });
   const gray = () => {
     c2.drawImage(el, 0, 0, sw, sh);
     const d = c2.getImageData(0, 0, sw, sh).data, g = new Float32Array(sw * sh);
@@ -1112,7 +1114,18 @@ async function analyzeOne(m, k, nV) {
   };
   const sub = (l, mm, r) => { const den = l - 2 * mm + r; return den > 0 ? 0.5 * (l - r) / den : 0; };
   await new Promise(res => {
+    // termina no fim do trecho, quando o vídeo acaba, se o usuário cancelar ou se os quadros pararem de chegar
+    // (no celular o som costuma durar um pouco mais que a imagem, e o último quadro nunca chega ao fim da duração)
+    let finished = false, lastFrame = performance.now();
+    const finish = () => { if (finished) return; finished = true; clearInterval(dog); el.removeEventListener('ended', finish); res(); };
+    const dog = setInterval(() => {
+      if (stabCancel || el.ended || el.currentTime >= b0 - 0.05) return finish();
+      if (performance.now() - lastFrame > 2000) { if (el.paused) el.play().catch(finish); if (performance.now() - lastFrame > 5000) finish(); }
+    }, 250);
+    el.addEventListener('ended', finish);
     const step = (now, meta) => {
+      if (finished) return;
+      lastFrame = performance.now();
       const t = meta ? meta.mediaTime : el.currentTime, cur = gray();
       if (prev) {
         let best = Infinity, bx = 0, by = 0;
@@ -1123,24 +1136,28 @@ async function analyzeOne(m, k, nV) {
         cx += fx; cy += fy;
       }
       T.push(t); X.push(cx); Y.push(cy); prev = cur;
-      const p = (k + (t - a0) / (b0 - a0)) / nV;
+      const p = (k + Math.min(1, (t - a0) / (b0 - a0))) / nV;
       $('stabProg').value = p; status(`Analisando o movimento de ${label(m)}… ${Math.round(p * 100)}%`);
-      if (t >= b0 - 0.05 || el.ended) return res();
+      if (t >= b0 - 0.05 || el.ended || stabCancel) return finish();
       next();
     };
     const next = () => el.requestVideoFrameCallback ? el.requestVideoFrameCallback(step) : requestAnimationFrame(() => step(0, null));
-    next(); el.play().catch(res);
+    next(); el.play().catch(finish);
   });
   el.pause(); el.muted = false;
   if (T.length >= 3) m.stab = { raw: { T, X, Y, sw, sh } };
   return T.length >= 3 ? Math.max(...X) - Math.min(...X) + Math.max(...Y) - Math.min(...Y) : 0;
 }
+let stabCancel = false;
+$('stabStop').onclick = () => { stabCancel = true; };
 async function analyzeStab() {
   const vids = usedVideos(); if (!vids.length) return status('Não há vídeos na linha do tempo.');
-  $('stabProg').hidden = false; $('stabProg').value = 0;
+  $('stabProg').hidden = false; $('stabProg').value = 0; $('stabStop').hidden = false; stabCancel = false;
+  keepAwake(true);
   let moved = 0;
-  try { for (let k = 0; k < vids.length; k++) moved = Math.max(moved, await analyzeOne(vids[k], k, vids.length)); }
-  finally { $('stabProg').hidden = true; }
+  try { for (let k = 0; k < vids.length && !stabCancel; k++) moved = Math.max(moved, await analyzeOne(vids[k], k, vids.length)); }
+  finally { $('stabProg').hidden = true; $('stabStop').hidden = true; keepAwake(false); for (const m of vids) { m.el.pause(); m.el.muted = false; } }
+  if (stabCancel) { if (clips[ci]) enterClip(ci, clips[ci].a, false); return status('Análise cancelada.'); }
   smoothStab(); $('stabOn').disabled = false; $('stabOn').checked = true;
   if (clips[ci]) enterClip(ci, clips[ci].a, false);
   status(moved < 2 ? 'Análise pronta. A imagem já estava bem firme, então a correção é pequena.' : 'Estabilização aplicada. Compare ligando e desligando a opção.');
